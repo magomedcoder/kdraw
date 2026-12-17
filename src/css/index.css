@@ -1,3 +1,6 @@
-@import './base.css';
-@import './viewport.css';
-@import './tools.css';
+@layer kdraw.tokens, kdraw.base, kdraw.overlays, kdraw.tools;
+
+@import './tokens.css' layer(kdraw.tokens);
+@import './base.css' layer(kdraw.base);
+@import './overlays.css' layer(kdraw.overlays);
+@import './tools.css' layer(kdraw.tools);

@@ -1,30 +1,39 @@
-.kdraw-div-icon.kdraw-vertex-icon {
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  margin-top: -6px;
-  box-sizing: border-box;
-  background: #fff;
-  border: 2px solid #38f;
-  border-radius: 50%;
-  cursor: move;
-}
+.kdraw-div-icon {
+  &.kdraw-vertex-icon,
+  &.kdraw-middle-icon {
+    box-sizing: border-box;
+    border-radius: 50%;
+  }
 
-.kdraw-div-icon.kdraw-middle-icon {
-  width: 8px;
-  height: 8px;
-  margin-left: -4px;
-  margin-top: -4px;
-  box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.7);
-  border: 1px solid #38f;
-  border-radius: 50%;
-  cursor: pointer;
+  &.kdraw-vertex-icon {
+    width: var(--kdraw-vertex-size);
+    height: var(--kdraw-vertex-size);
+    margin-left: calc(var(--kdraw-vertex-size) / -2);
+    margin-top: calc(var(--kdraw-vertex-size) / -2);
+    background: var(--kdraw-surface);
+    border: var(--kdraw-vertex-border);
+    cursor: move;
+  }
+
+  &.kdraw-middle-icon {
+    width: var(--kdraw-middle-size);
+    height: var(--kdraw-middle-size);
+    margin-left: calc(var(--kdraw-middle-size) / -2);
+    margin-top: calc(var(--kdraw-middle-size) / -2);
+    background: color-mix(in srgb, var(--kdraw-surface) 70%, transparent);
+    border: var(--kdraw-middle-border);
+    cursor: pointer;
+  }
+
+  &.ruler {
+    background: transparent;
+    border: 0;
+  }
 }
 
 .kdraw-vertex-icon:hover,
 .kdraw-middle-icon:hover {
-  background: #38f;
+  background: var(--kdraw-accent);
 }
 
 .kdraw-editable-drawing,
@@ -34,52 +43,47 @@
 
 .kdraw-contextmenu {
   display: none;
-  box-shadow: 0 1px 7px rgba(0, 0, 0, 0.4);
-  border-radius: 4px;
+  box-shadow: var(--kdraw-shadow-menu);
+  border-radius: var(--kdraw-radius-md);
   padding: 4px 0;
-  background: #fff;
+  background: var(--kdraw-surface);
   cursor: default;
   user-select: none;
-}
 
-.kdraw-contextmenu a.kdraw-contextmenu-item {
-  display: block;
-  color: #222;
-  line-height: 20px;
-  text-decoration: none;
-  padding: 5px 26px 5px 7px;
-  cursor: pointer;
-}
+  a.kdraw-contextmenu-item {
+    display: block;
+    color: #222;
+    line-height: 20px;
+    text-decoration: none;
+    padding: 5px 26px 5px 7px;
+    cursor: pointer;
 
-.kdraw-contextmenu a.kdraw-contextmenu-item:hover {
-  background-color: #f4f4f4;
-}
+    &:hover {
+      background-color: var(--kdraw-surface-hover);
+    }
 
-.kdraw-contextmenu a.kdraw-contextmenu-item-danger {
-  color: #d33;
-}
+    &-danger {
+      color: var(--kdraw-danger);
+    }
 
-.kdraw-contextmenu a.kdraw-contextmenu-item-disabled {
-  opacity: 0.5;
-  cursor: default;
-  pointer-events: none;
-}
+    &-disabled {
+      opacity: 0.5;
+      cursor: default;
+      pointer-events: none;
+    }
+  }
 
-.kdraw-contextmenu .kdraw-contextmenu-icon {
-  margin-right: 8px;
-  width: 16px;
-  height: 16px;
-  vertical-align: middle;
-}
+  .kdraw-contextmenu-icon {
+    margin-right: 8px;
+    width: 16px;
+    height: 16px;
+    vertical-align: middle;
+  }
 
-.kdraw-contextmenu-separator {
-  border-bottom: 1px solid #ccc;
-  margin: 5px 0;
-}
-
-.kdraw-div-icon.ruler {
-  background: transparent;
-  border: 0;
+  .kdraw-contextmenu-separator {
+    border-bottom: 1px solid #ccc;
+    margin: 5px 0;
+  }
 }
 
 .ruler .ruler_label {

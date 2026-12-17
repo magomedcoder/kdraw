@@ -353,19 +353,22 @@ export class Canvas extends Renderer {
 
   _fillStroke(ctx: CanvasRenderingContext2D, layer: CanvasPathLayer) {
     const { options } = layer
+    const fillAlpha = Number(options.fillOpacity)
+    const strokeAlpha = Number(options.opacity)
+    const weight = Number(options.weight)
 
     if (options.fill) {
-      ctx.globalAlpha = options.fillOpacity ?? 0.2
+      ctx.globalAlpha = Number.isFinite(fillAlpha) ? fillAlpha : 0.2
       ctx.fillStyle = options.fillColor || options.color || '#3388ff'
       ctx.fill(options.fillRule || 'evenodd')
     }
 
-    if (options.stroke && options.weight !== 0) {
+    if (options.stroke && weight !== 0) {
       if (ctx.setLineDash) {
         ctx.setLineDash(options._dashArray || [])
       }
-      ctx.globalAlpha = options.opacity ?? 1
-      ctx.lineWidth = options.weight ?? 3
+      ctx.globalAlpha = Number.isFinite(strokeAlpha) ? strokeAlpha : 1
+      ctx.lineWidth = Number.isFinite(weight) ? weight : 3
       ctx.strokeStyle = options.color || '#3388ff'
       ctx.lineCap = options.lineCap || 'round'
       ctx.lineJoin = options.lineJoin || 'round'

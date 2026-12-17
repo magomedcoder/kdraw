@@ -133,12 +133,17 @@ const vp = kdraw.viewport(document.getElementById('map')!, {
 })
 
 // Схема
-const plane = createPlaneViewport(el, { 
+const plane = createPlaneViewport(el, {
   center: {
     x: 0,
     y: 0
   },
-  zoom: 0
+  zoom: 0,
+  minZoom: -2,
+  maxZoom: 2,
+  renderer: new kdraw.LabelText({
+    collisionFlg: false
+  })
 })
 destroyPlaneViewport(plane)
 
@@ -773,4 +778,17 @@ layer.on('click dblclick mousedown mouseup mouseover mouseout contextmenu', (e) 
   console.log(e.xy)
 })
 path.on('dragstart drag dragend', (e) => console.log(e.xy))
+```
+
+---
+
+CSS тема через переменные:
+
+```css
+.kdraw-container {
+  --kdraw-bg: transparent;
+  --kdraw-accent: #0ea5e9;
+  --kdraw-surface: #111;
+  --kdraw-surface-fg: #eee;
+}
 ```

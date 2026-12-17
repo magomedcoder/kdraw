@@ -57,6 +57,7 @@ export class PathDrag extends Handler {
   declare _draggable?: PathDraggable
   declare _startPoint?: ReturnType<typeof toPoint>
   declare _offset?: ReturnType<typeof toPoint>
+  declare _mapDraggingWasEnabled?: boolean
 
   constructor(path: InstanceType<typeof Path>) {
     super()
@@ -89,6 +90,13 @@ export class PathDrag extends Handler {
   }
 
   _onDragStart() {
+    const map = this._path._map
+    const mapDragging = map?.dragging
+    this._mapDraggingWasEnabled = false
+    if (mapDragging?.enabled?.()) {
+      this._mapDraggingWasEnabled = true
+      mapDragging.disable?.()
+    }
     this._startPoint = this._draggable!._startPoint
     this._path.closePopup().fire('movestart').fire('dragstart')
   }
@@ -103,7 +111,7 @@ export class PathDrag extends Handler {
         ? e.originalEvent.touches[0]
         : e.originalEvent)
       newPoint = toPoint(event.clientX, event.clientY)
-      xy = path._map!.layerPointToXY(newPoint)
+      xy = path._map!.mouseEventToXY(event)
     } catch (err) {
       this._path.fire('dragerror', { error: err, originalEvent: e })
       return false
@@ -127,6 +135,10 @@ export class PathDrag extends Handler {
       this.resetBounds()
     }
     this._path.fire('moveend').fire('dragend', e)
+    if (this._mapDraggingWasEnabled) {
+      this._path._map?.dragging?.enable?.()
+    }
+    this._mapDraggingWasEnabled = false
   }
 
   xyToLayerPoint(xy: any) {
@@ -152,9 +164,9 @@ export class PathDrag extends Handler {
 
 Path.addInitHook(function(this: Path & { dragging?: PathDrag }) {
   this.dragging = new PathDrag(this)
-  if (this.options.draggable) {
-    this.once('add', () => {
+  this.once('add', () => {
+    if (this.options.draggable) {
       this.dragging!.enable()
-    })
-  }
+    }
+  })
 })

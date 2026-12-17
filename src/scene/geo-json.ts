@@ -80,7 +80,7 @@ export class GeoJSON extends FeatureGroup {
 
 		layer.feature = asFeature(geojson)
 
-		layer.defaultOptions = layer.options
+		layer.defaultOptions = Util.extend({}, layer.options)
 		this.resetStyle(layer)
 
 		if (options.onEachFeature) {
@@ -100,8 +100,9 @@ export class GeoJSON extends FeatureGroup {
 		if (layer === undefined) {
 			return this.eachLayer(this.resetStyle, this)
 		}
-		// сброс пользовательских стилей
-		layer.options = Util.extend({}, layer.defaultOptions)
+		if (layer.defaultOptions) {
+			layer.options = Util.extend({}, layer.defaultOptions)
+		}
 		this._setLayerStyle(layer, this.options.style)
 		return this
 	}
@@ -160,12 +161,11 @@ export function geometryToLayer(geojson: any, options: any): SceneObject | Featu
 	case 'LineString':
 	case 'MultiLineString':
 		xys = coordsToXYs(coords, geometry.type === 'LineString' ? 0 : 1, _coordsToXY)
-
-		return new Polyline(xys, options)
+		return new Polyline(xys, options && options.markersInheritOptions ? options : undefined)
 	case 'Polygon':
 	case 'MultiPolygon':
 		xys = coordsToXYs(coords, geometry.type === 'Polygon' ? 1 : 2, _coordsToXY)
-		return new Polygon(xys, options)
+		return new Polygon(xys, options && options.markersInheritOptions ? options : undefined)
 	case 'GeometryCollection':
 		for (i = 0, len = geometry.geometries.length; i < len; i++) {
 			const geoLayer: SceneObject | FeatureGroup | null = geometryToLayer(

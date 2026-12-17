@@ -1,4 +1,4 @@
-import { viewport, type Viewport } from '../../map'
+import { viewport, type Viewport, type ViewportOptions } from '../../map'
 import { Simple as CRSSimple } from '../geo/crs/crs-simple'
 import { toXY } from '../geo/xy'
 
@@ -7,7 +7,7 @@ import { toXY } from '../geo/xy'
  * Схемные координаты: x = lat, y = lng
  */
 
-export type PlaneViewportOptions = {
+export type PlaneViewportOptions = Omit<ViewportOptions, 'crs' | 'center'> & {
   center?: {
     x: number
     y: number
@@ -17,18 +17,28 @@ export type PlaneViewportOptions = {
   maxZoom?: number
 }
 
-export function createPlaneViewport(container: HTMLElement, options: PlaneViewportOptions = {}): Viewport {
+export function createPlaneViewport(container: string | HTMLElement, options: PlaneViewportOptions = {}): Viewport {
   const x = options.center?.x ?? 0
   const y = options.center?.y ?? 0
+  const {
+    center: _center,
+    zoom,
+    minZoom,
+    maxZoom,
+    zoomSnap,
+    zoomDelta,
+    ...rest
+  } = options
 
   return viewport(container, {
+    ...rest,
     crs: CRSSimple,
     center: toXY(x, y)!,
-    zoom: options.zoom ?? 0,
-    minZoom: options.minZoom ?? -2,
-    maxZoom: options.maxZoom ?? 2,
-    zoomSnap: 0.25,
-    zoomDelta: 0.5,
+    zoom: zoom ?? 0,
+    minZoom: minZoom ?? -2,
+    maxZoom: maxZoom ?? 2,
+    zoomSnap: zoomSnap ?? 0.25,
+    zoomDelta: zoomDelta ?? 0.5,
   })
 }
 

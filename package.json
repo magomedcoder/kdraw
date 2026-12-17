@@ -47,6 +47,10 @@
       "import": "./dist/surfaces/plane/index.js"
     },
     "./css": "./src/css/index.css",
+    "./css/tokens.css": "./src/css/tokens.css",
+    "./css/base.css": "./src/css/base.css",
+    "./css/overlays.css": "./src/css/overlays.css",
+    "./css/tools.css": "./src/css/tools.css",
     "./package.json": "./package.json"
   },
   "files": [

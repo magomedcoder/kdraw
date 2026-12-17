@@ -14,9 +14,56 @@
 
 .kdraw-container {
   overflow: hidden;
-  background: #ddd;
+  background: var(--kdraw-bg);
   outline-offset: 1px;
   -webkit-tap-highlight-color: transparent;
+
+  img.kdraw-tile,
+  img.kdraw-image-layer,
+  .kdraw-marker-pane img,
+  .kdraw-shadow-pane img,
+  .kdraw-tile-pane img,
+  .kdraw-tile {
+    max-width: none !important;
+    max-height: none !important;
+    width: auto;
+    padding: 0;
+  }
+
+  img.kdraw-tile {
+    mix-blend-mode: plus-lighter;
+  }
+
+  &.kdraw-touch-zoom {
+    touch-action: pan-x pan-y;
+  }
+
+  &.kdraw-touch-drag {
+    touch-action: pinch-zoom;
+  }
+
+  &.kdraw-touch-drag.kdraw-touch-zoom {
+    touch-action: none;
+  }
+
+  a.kdraw-popup-close-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: none;
+    text-align: center;
+    width: 24px;
+    height: 24px;
+    font: 16px/24px sans-serif;
+    color: var(--kdraw-surface-muted);
+    text-decoration: none;
+    background: transparent;
+
+    &:hover,
+    &:focus {
+      color: var(--kdraw-surface-muted-hover);
+    }
+  }
 }
 
 .kdraw-tile,
@@ -26,18 +73,29 @@
   -webkit-user-drag: none;
 }
 
-.kdraw-tile::selection {
-  background: transparent;
+.kdraw-tile {
+  filter: inherit;
+  visibility: hidden;
+
+  &::selection {
+    background: transparent;
+  }
 }
 
-.kdraw-safari .kdraw-tile {
-  image-rendering: -webkit-optimize-contrast;
+.kdraw-tile-loaded {
+  visibility: inherit;
 }
 
-.kdraw-safari .kdraw-tile-container {
-  width: 1600px;
-  height: 1600px;
-  transform-origin: 0 0;
+.kdraw-safari {
+  .kdraw-tile {
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  .kdraw-tile-container {
+    width: 1600px;
+    height: 1600px;
+    transform-origin: 0 0;
+  }
 }
 
 .kdraw-marker-icon,
@@ -45,49 +103,37 @@
   display: block;
 }
 
-.kdraw-container .kdraw-marker-pane img,
-.kdraw-container .kdraw-shadow-pane img,
-.kdraw-container .kdraw-tile-pane img,
-.kdraw-container img.kdraw-image-layer,
-.kdraw-container .kdraw-tile {
-  max-width: none !important;
-  max-height: none !important;
-  width: auto;
-  padding: 0;
+.kdraw-pane {
+  z-index: var(--kdraw-z-pane);
 }
 
-.kdraw-container img.kdraw-tile {
-  mix-blend-mode: plus-lighter;
+.kdraw-tile-pane {
+  z-index: var(--kdraw-z-tile);
 }
 
-.kdraw-container.kdraw-touch-zoom {
-  touch-action: pan-x pan-y;
+.kdraw-overlay-pane {
+  z-index: var(--kdraw-z-overlay);
 }
 
-.kdraw-container.kdraw-touch-drag {
-  touch-action: pinch-zoom;
+.kdraw-shadow-pane {
+  z-index: var(--kdraw-z-shadow);
 }
 
-.kdraw-container.kdraw-touch-drag.kdraw-touch-zoom {
-  touch-action: none;
+.kdraw-marker-pane {
+  z-index: var(--kdraw-z-marker);
 }
 
-.kdraw-tile {
-  filter: inherit;
-  visibility: hidden;
+.kdraw-tooltip-pane {
+  z-index: var(--kdraw-z-tooltip);
 }
 
-.kdraw-tile-loaded {
-  visibility: inherit;
+.kdraw-popup-pane {
+  z-index: var(--kdraw-z-popup);
+  cursor: auto;
 }
 
-.kdraw-zoom-box {
-  width: 0;
-  height: 0;
-  box-sizing: border-box;
-  z-index: 800;
-  border: 2px dotted #38f;
-  background: rgba(255, 255, 255, 0.5);
+.kdraw-map-pane canvas {
+  z-index: var(--kdraw-z-map-canvas);
 }
 
 .kdraw-interactive {
@@ -103,14 +149,12 @@
   cursor: crosshair;
 }
 
-.kdraw-popup-pane {
-  cursor: auto;
-}
-
-.kdraw-dragging .kdraw-grab,
-.kdraw-dragging .kdraw-grab .kdraw-interactive,
-.kdraw-dragging .kdraw-marker-draggable {
-  cursor: grabbing;
+.kdraw-dragging {
+  .kdraw-grab,
+  .kdraw-grab .kdraw-interactive,
+  .kdraw-marker-draggable {
+    cursor: grabbing;
+  }
 }
 
 .kdraw-marker-icon,
@@ -125,3 +169,47 @@
 .kdraw-pane > canvas.kdraw-interactive {
   pointer-events: auto;
 }
+
+.kdraw-zoom-box {
+  width: 0;
+  height: 0;
+  box-sizing: border-box;
+  z-index: var(--kdraw-z-zoom-box);
+  border: 2px dotted var(--kdraw-accent);
+  background: var(--kdraw-accent-soft);
+}
+
+.kdraw-zoom-animated {
+  transform-origin: 0 0;
+}
+
+.kdraw-zoom-anim {
+  .kdraw-zoom-animated {
+    transition: transform var(--kdraw-zoom-ms) var(--kdraw-zoom-ease);
+  }
+
+  .kdraw-tile,
+  .kdraw-zoom-hide {
+    transition: none;
+  }
+
+  .kdraw-zoom-hide {
+    visibility: hidden;
+  }
+}
+
+.kdraw-pan-anim .kdraw-tile {
+  transition: none;
+}
+
+.kdraw-fade-anim {
+  .kdraw-popup {
+    opacity: 0;
+    transition: opacity var(--kdraw-fade-ms) linear;
+  }
+
+  .kdraw-map-pane .kdraw-popup {
+    opacity: 1;
+  }
+}
+
