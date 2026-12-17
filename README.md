@@ -31,7 +31,8 @@ yarn add file:../kdraw
 ```ts
 import * as kdraw from 'kdraw'
 import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
-import { tileLayer, xy } from 'kdraw/geo' // опционально
+import { tileLayer, xy } from 'kdraw/geo' // карта / тайлы
+import { mountGraphScene, layoutToSceneXY } from 'kdraw/graph' // граф на plane
 import 'kdraw/css'
 ```
 
@@ -51,7 +52,10 @@ import 'kdraw/css'
 const a = kdraw.xy(55.75, 37.61)
 const b = new kdraw.XY(55.76, 37.62)
 const c = kdraw.xy([55.75, 37.61])
-const d = kdraw.xy({ x: 55.75, y: 37.61 })
+const d = kdraw.xy({
+  x: 55.75,
+  y: 37.61
+})
 // внешний API с lat/lng -> числами в xy(x, y)
 const e = kdraw.xy(row.lat, row.lng)
 
@@ -778,6 +782,64 @@ layer.on('click dblclick mousedown mouseup mouseover mouseout contextmenu', (e) 
   console.log(e.xy)
 })
 path.on('dragstart drag dragend', (e) => console.log(e.xy))
+```
+
+---
+
+### Graph на plane kdraw/graph
+
+```ts
+import * as kdraw from 'kdraw'
+import { createPlaneViewport } from 'kdraw/plane'
+import { mountGraphScene } from 'kdraw/graph'
+
+const map = createPlaneViewport(el, {
+  center: {
+    x: 0,
+    y: 0
+  },
+  zoom: -1,
+  renderer: new kdraw.LabelText({
+    collisionFlg: false
+  }),
+})
+const layers = kdraw.document([]).addTo(map)
+
+const mount = mountGraphScene(layers, {
+  nodes: [{
+    id: 'a',
+    x: 0,
+    y: 0,
+    width: 160,
+    height: 56,
+    visual: {
+      label: 'Node1',
+      badge: 'Node2',
+      inPorts: [
+        { key: 'in' }
+      ],
+      outPorts: [
+        { key: 'out' }
+      ]
+    }
+  }],
+  edges: [{
+    id: 'e1',
+    source: 'a',
+    target: 'b',
+    sourceOffset: {
+      x: 160,
+      y: 28
+    },
+    targetOffset: {
+      x: 0,
+      y: 28
+    },
+  }],
+}, {
+  onPortClick: (id, port) => {},
+  onNodeDragEnd: (id, pos) => {},
+})
 ```
 
 ---

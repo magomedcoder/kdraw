@@ -30,22 +30,25 @@ export class Bounds {
   }
 
   extend(obj: PointExpression | BoundsExpression): this {
-    let min2: Point
-    let max2: Point
+    let min2: Point | undefined
+    let max2: Point | undefined
     if (!obj) {
       return this
     }
 
-    if (obj instanceof Point || (Array.isArray(obj) && typeof obj[0] === 'number') || (typeof obj === 'object' && obj !== null && 'x' in obj)) {
-      min2 = max2 = toPoint(obj as PointExpression)!
+    if (obj instanceof Point || (Array.isArray(obj) && typeof obj[0] === 'number') || (typeof obj === 'object' && obj !== null && 'x' in obj && 'y' in obj)) {
+      min2 = max2 = toPoint(obj as PointExpression) || undefined
+    } else if (obj instanceof Bounds) {
+      min2 = obj.min
+      max2 = obj.max
     } else {
-      const b = toBounds(obj as BoundsExpression)!
-      min2 = b.min!
-      max2 = b.max!
+      const b = toBounds(obj as BoundsExpression)
+      min2 = b?.min
+      max2 = b?.max
+    }
 
-      if (!min2 || !max2) {
-        return this
-      }
+    if (!min2 || !max2) {
+      return this
     }
 
     if (!this.min && !this.max) {
