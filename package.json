@@ -16,8 +16,19 @@
     "geojson"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "prepack": "npm run build"
   },
+  "sideEffects": [
+    "*.css",
+    "./dist/tools/**",
+    "./dist/surfaces/**",
+    "./dist/map/**",
+    "./dist/geometry-model/**",
+    "./dist/scene/layer-overlays.js"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -35,11 +46,12 @@
       "types": "./dist/surfaces/plane/index.d.ts",
       "import": "./dist/surfaces/plane/index.js"
     },
-    "./css": "./dist/css/index.css",
+    "./css": "./src/css/index.css",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "src/css",
     "README.md"
   ],
   "engines": {

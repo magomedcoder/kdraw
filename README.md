@@ -2,6 +2,32 @@
 
 Библиотека интерактивных карт и схем - слои, объекты, геометрия и редактирование.
 
+### Установка
+
+Из git:
+
+```bash
+yarn add git+https://github.com/magomedcoder/kdraw.git
+# или ветка / коммит
+# yarn add git+https://github.com/magomedcoder/kdraw.git#main
+# yarn add git+https://github.com/magomedcoder/kdraw.git#<commit>
+```
+
+В package.json:
+
+```json
+"kdraw": "git+https://github.com/magomedcoder/kdraw.git"
+```
+
+Локально:
+
+```bash
+yarn add file:../kdraw
+```
+
+---
+
+
 ```ts
 import * as kdraw from 'kdraw'
 import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
@@ -9,12 +35,13 @@ import { tileLayer, xy } from 'kdraw/geo' // опционально
 import 'kdraw/css'
 ```
 
-x = lat
-y = lng
+**x = lat** - широта (север–юг).  
+**y = lng** - долгота (запад–восток).
 
-Не путать XY (сцена) с Point (пиксели).
+В kdraw координаты сцены всегда в порядке `(x, y)` = `(lat, lng)`, а не как в GeoJSON (`[lng, lat]`).
 
----
+Не путать `XY` (сцена) с `Point` (пиксели экрана/слоя).
+
 
 ## 1. Координаты
 
