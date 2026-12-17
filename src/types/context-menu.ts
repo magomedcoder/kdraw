@@ -1,0 +1,63 @@
+export interface KdrawContextMenuEventData {
+  containerPoint: {
+    x: number
+    y: number
+  }
+  layerPoint: unknown
+  xy: unknown
+  relatedTarget?: unknown
+}
+
+export interface KdrawContextMenuItem {
+  text?: string
+  callback?: (data: KdrawContextMenuEventData) => void
+  context?: unknown
+  hideOnSelect?: boolean
+  disabled?: boolean
+  separator?: boolean
+  index?: number
+  icon?: string
+  retinaIcon?: string
+  iconCls?: string
+  retinaIconCls?: string
+  danger?: boolean
+  className?: string
+}
+
+export interface KdrawViewportContextMenuOptions {
+  contextmenu?: boolean
+  contextmenuItems?: KdrawContextMenuItem[]
+  contextmenuWidth?: number
+  contextmenuAnchor?: [number, number] | {
+    x: number
+    y: number
+  }
+}
+
+export interface KdrawContextMenuHandler {
+  showAt(point: unknown, data?: unknown): void
+  hide(): void
+  addItem(options: KdrawContextMenuItem): HTMLElement
+  insertItem(options: KdrawContextMenuItem, index?: number): HTMLElement
+  removeItem(item: HTMLElement | number): HTMLElement | null
+  removeAllItems(): HTMLCollection
+  hideAllItems(): void
+  showAllItems(): void
+  setDisabled(item: HTMLElement | number, disabled: boolean): void
+  isVisible(): boolean
+  revealRefreshItemFirst(): number
+}
+
+export interface KdrawLayerContextMenuOptions {
+  contextmenu?: boolean
+  contextmenuItems?: KdrawContextMenuItem[]
+  contextmenuInheritItems?: boolean
+}
+
+export interface KdrawLayerWithContextMenu {
+  bindContextMenu(options: KdrawLayerContextMenuOptions): this
+  unbindContextMenu(): this
+  addContextMenuItem(item: KdrawContextMenuItem): void
+  removeContextMenuItemWithIndex(index: number): void
+  replaceContextMenuItem(item: KdrawContextMenuItem): void
+}

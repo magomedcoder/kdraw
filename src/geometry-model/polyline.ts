@@ -1,0 +1,327 @@
+import { Path, type PathOptions } from './path'
+import { XYBounds } from '../surfaces/geo/xy-bounds'
+import * as Util from '../kernel/util'
+import * as LineUtil from '../kernel/math/line-util'
+import { XY, toXY } from '../surfaces/geo/xy'
+import { Bounds } from '../kernel/math/bounds'
+import { Point } from '../kernel/math/point'
+import { getFeature, xysToCoords } from '../scene/geo-json-convert'
+import { createEditor, disableEdit, editEnabled, enableEdit, keepEditable, onEditableAdd, polylineIsInXYs, polylineShapeAt, toggleEdit } from '../tools/editable-host'
+import type { EditableViewport } from '../tools/editors/types'
+import type { BaseEditor } from '../tools/editors/base-editor'
+import type { XYExpression } from '../surfaces/geo/xy'
+import type { EditShape } from '../tools/editors/types'
+
+export interface PolylineOptions extends PathOptions {
+  smoothFactor?: number
+  noClip?: boolean
+}
+
+export interface Polyline extends Path {
+  options: PolylineOptions
+  getXYs(): any
+  setXYs(xys: any): this
+  isEmpty(): boolean
+  closestLayerPoint(p: any): any
+  getCenter(): any
+  getBounds(): XYBounds
+  addXY(xy: any, xys?: any): this
+}
+
+export type PolylineConstructor = typeof Polyline
+
+/**
+ * Ломаная из XY.
+ * Рисуется Canvas-рендерером Path
+ */
+export class Polyline extends Path implements Polyline {
+  declare options: PolylineOptions
+  declare _xys: any
+  declare _bounds: XYBounds
+  declare _parts: Point[][]
+  declare _rings: Point[][]
+  declare _rawPxBounds?: Bounds
+  declare _pxBounds?: Bounds
+  declare editor?: BaseEditor
+
+  constructor(xys?: any, options?: PolylineOptions) {
+    super()
+    Util.setOptions(this, options)
+    this._setXYs(xys)
+  }
+
+  getXYs() {
+    return this._xys
+  }
+
+  setXYs(xys: any) {
+    this._setXYs(xys)
+    return this.redraw()
+  }
+
+  isEmpty() {
+    return !this._xys.length
+  }
+
+  closestLayerPoint(p: Point) {
+    let minDistance = Infinity
+    let minPoint: (Point & { distance?: number }) | null = null
+    let closest = LineUtil._sqClosestPointOnSegment
+    let p1, p2
+
+    for (let j = 0, jLen = this._parts.length; j < jLen; j++) {
+      const points = this._parts[j]
+
+      for (let i = 1, len = points.length; i < len; i++) {
+        p1 = points[i - 1]
+        p2 = points[i]
+
+        const sqDist = closest(p, p1, p2, true) as number
+
+        if (sqDist < minDistance) {
+          minDistance = sqDist
+          minPoint = closest(p, p1, p2) as Point & { distance?: number }
+        }
+      }
+    }
+    if (minPoint) {
+      minPoint.distance = Math.sqrt(minDistance)
+    }
+
+    return minPoint
+  }
+
+  getCenter() {
+    if (!this._map) {
+      throw new Error('Добавьте слой на карту перед вызовом getCenter()')
+    }
+
+    return LineUtil.polylineCenter(this._defaultShape(), this._map!.options.crs!)
+  }
+
+  getBounds() {
+    return this._bounds
+  }
+
+  addXY(xy: any, xys?: any[]) {
+    const shape: any[] = xys || this._defaultShape()
+    xy = toXY(xy)
+    shape.push(xy)
+    this._bounds.extend(xy)
+    return this.redraw()
+  }
+
+  _setXYs(xys: any) {
+    this._bounds = new XYBounds([])
+    this._xys = this._convertXYs(xys)
+  }
+
+  _defaultShape() {
+    return LineUtil.isFlat(this._xys) ? this._xys : this._xys[0]
+  }
+
+  _convertXYs(xys: any): any {
+    const result: any[] = []
+    const flat = LineUtil.isFlat(xys)
+
+    for (let i = 0, len = xys.length; i < len; i++) {
+      if (flat) {
+        result[i] = toXY(xys[i])
+        this._bounds.extend(result[i])
+      } else {
+        result[i] = this._convertXYs(xys[i])
+      }
+    }
+
+    return result
+  }
+
+  override _project() {
+    const pxBounds = new Bounds()
+    this._rings = []
+    this._projectXys(this._xys, this._rings, pxBounds)
+
+    if (this._bounds.isValid() && pxBounds.isValid()) {
+      this._rawPxBounds = pxBounds
+      this._updateBounds()
+    }
+  }
+
+  override _updateBounds() {
+    const w = this._clickTolerance()
+    const p = new Point(w, w)
+
+    if (!this._rawPxBounds) {
+      return
+    }
+
+    this._pxBounds = new Bounds([
+      this._rawPxBounds.min!.subtract(p),
+      this._rawPxBounds.max!.add(p)
+    ])
+  }
+
+  _projectXys(xys: any, result: Point[][], projectedBounds: Bounds) {
+    const flat = xys[0] instanceof XY
+    const len = xys.length
+    let i, ring
+
+    if (flat) {
+      ring = []
+      for (i = 0; i < len; i++) {
+        ring[i] = this._map!.xyToLayerPoint(xys[i])
+        projectedBounds.extend(ring[i])
+      }
+      result.push(ring)
+    } else {
+      for (i = 0; i < len; i++) {
+        this._projectXys(xys[i], result, projectedBounds)
+      }
+    }
+  }
+
+  _clipPoints() {
+    const bounds = this._renderer!._bounds!
+
+    this._parts = []
+    if (!this._pxBounds || !this._pxBounds.intersects(bounds)) {
+      return
+    }
+
+    if (this.options.noClip) {
+      this._parts = this._rings
+      return
+    }
+
+    const parts = this._parts
+    let i, j, k, len, len2, segment, points
+
+    for (i = 0, k = 0, len = this._rings.length; i < len; i++) {
+      points = this._rings[i]
+
+      for (j = 0, len2 = points.length; j < len2 - 1; j++) {
+        segment = LineUtil.clipSegment(points[j], points[j + 1], bounds, j !== 0, true)
+
+        if (!segment) {
+          continue
+        }
+
+        parts[k] = parts[k] || []
+        parts[k].push(segment[0])
+
+        if ((segment[1] !== points[j + 1]) || (j === len2 - 2)) {
+          parts[k].push(segment[1])
+          k++
+        }
+      }
+    }
+  }
+
+  _simplifyPoints() {
+    const parts = this._parts
+    const tolerance = this.options.smoothFactor!
+
+    for (let i = 0, len = parts.length; i < len; i++) {
+      parts[i] = LineUtil.simplify(parts[i], tolerance)
+    }
+  }
+
+  override _update() {
+    if (!this._map) {
+      return
+    }
+
+    this._clipPoints()
+    this._simplifyPoints()
+    this._updatePath()
+  }
+
+  _updatePath() {
+    this._renderer!._updatePoly(this)
+  }
+
+  _containsPoint(p: Point, closed?: boolean) {
+    let i, j, k, len, len2, part
+    const w = this._clickTolerance()
+
+    if (!this._pxBounds || !this._pxBounds.contains(p)) {
+      return false
+    }
+
+    for (i = 0, len = this._parts.length; i < len; i++) {
+      part = this._parts[i]
+
+      for (j = 0, len2 = part.length, k = len2 - 1; j < len2; k = j++) {
+        if (!closed && (j === 0)) {
+          continue
+        }
+
+        if (LineUtil.pointToSegmentDistance(p, part[k], part[j]) <= w) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  toGeoJSON(precision?: number) {
+    const multi = !LineUtil.isFlat(this._xys)
+    const coords = xysToCoords(this._xys, multi ? 1 : 0, false, precision)
+    return getFeature(this, {
+      type: (multi ? 'Multi' : '') + 'LineString',
+      coordinates: coords
+    })
+  }
+
+  getEditorClass(tools: import('../tools/editable-tools').Editable) {
+    const ctor = tools.constructor as typeof import('../tools/editable-tools').Editable & {
+      PolylineEditor?: import('../tools/editors/types').EditorConstructor
+    }
+    return (tools.options.polylineEditorClass || ctor.PolylineEditor!) as import('../tools/editors/types').EditorConstructor
+  }
+
+  createEditor(map?: EditableViewport) {
+    return createEditor(this, map)
+  }
+
+  enableEdit(map?: EditableViewport) {
+    return enableEdit(this, map)
+  }
+
+  editEnabled() {
+    return editEnabled(this)
+  }
+
+  disableEdit() {
+    disableEdit(this)
+  }
+
+  toggleEdit() {
+    toggleEdit(this)
+  }
+
+  _onEditableAdd() {
+    onEditableAdd(this)
+  }
+
+  shapeAt(xy: XYExpression, xys?: EditShape) {
+    return polylineShapeAt(this, xy, xys)
+  }
+
+  isInXYs(l: XYExpression, xys: EditShape) {
+    return polylineIsInXYs(this, l, xys)
+  }
+}
+
+Polyline.addInitHook(function(this: Polyline) {
+  keepEditable(this)
+})
+
+Polyline.prototype.options = Util.extend({}, Path.prototype.options, {
+  smoothFactor: 1.0,
+  noClip: false
+})
+
+export function polyline(xys?: any, options?: PolylineOptions): Polyline {
+  return new Polyline(xys, options)
+}
