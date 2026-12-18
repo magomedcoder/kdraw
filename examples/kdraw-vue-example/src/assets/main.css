@@ -1,0 +1,14 @@
+@import 'kdraw/css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  font-weight: normal;
+}
+
+.kdraw-container {
+  height: 100vh;
+  width: 100%;
+}
