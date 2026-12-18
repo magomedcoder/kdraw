@@ -1,0 +1,97 @@
+export interface MarkerXY {
+  x: number
+  y: number
+}
+
+export interface MarkerIconOptions {
+  iconUrl: string
+  iconSize: [number, number]
+  iconAnchor?: [number, number]
+}
+
+export interface MarkerLabelStyle {
+  color?: string
+  font?: string
+  offsetX?: number
+  offsetY?: number
+  align?: CanvasTextAlign
+  background?: string // Заливка "плашки" под текстом
+  borderColor?: string
+  borderWidth?: number
+  padding?: number | [number, number] // Внутренние отступы плашки, px: число или [x, y]
+  borderRadius?: number
+  maxWidth?: number // Обрезка текста с "..." по ширине, px
+}
+
+export interface MarkerShapeStyle {
+  shape?: 'circle' | 'none' // none - без фигуры (только иконка и/или подпись); circle вместе с icon рисуется под иконкой
+  radius?: number
+  color?: string
+  fillColor?: string
+  weight?: number
+  opacity?: number
+  fillOpacity?: number
+  hitSize?: [number, number] // Размер зоны hit-test, px (по умолчанию - иконка или радиус)
+  hitOffset?: [number, number] // Смещение центра зоны hit-test от точки, px
+  interactive?: boolean // false - только рисуется, в hit-test (click/drag/hover/cursor) не участвует
+}
+
+export interface MarkerLayerOptions extends MarkerShapeStyle {
+  icon?: {
+    options: MarkerIconOptions
+  }
+  pane?: string
+  iconSizeForZoom?: (zoom: number) => [number, number] | number[]
+  label?: string
+  labelStyle?: MarkerLabelStyle
+  draggable?: boolean
+}
+
+export interface MarkerItem {
+  getXY(): MarkerXY
+  setXY?(xy: MarkerXY): void
+  getPopup?(): unknown
+  getTooltip(): unknown
+  openPopup(): void
+  openTooltip(): void
+  closeTooltip(): void
+  options: MarkerLayerOptions & {
+    icon?: { options: MarkerIconOptions }
+    pane?: string
+    label?: string
+    labelStyle?: MarkerLabelStyle
+    draggable?: boolean
+  }
+  canvas_img?: HTMLImageElement
+  _ui_tile_id?: string | number
+  onDragStart?(xy: MarkerXY): void
+  onDrag?(xy: MarkerXY): void
+  onDragEnd?(xy: MarkerXY): void
+  onPointerDown?(event: PointerEvent): void
+  onClick?(event: unknown): void
+  onContextMenu?(event: unknown): void
+  [key: string]: unknown
+}
+
+export interface MarkerPoint {
+  x: number
+  y: number
+}
+
+export interface MarkerData {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  data: MarkerItem
+}
+
+export interface MarkerImageLookup {
+  [key: string]: [HTMLImageElement, boolean, [MarkerItem, MarkerPoint][]]
+}
+
+export type CreateMarkerItemOptions = MarkerLayerOptions & {
+  xy: MarkerXY
+  pane?: string
+  meta?: Record<string, unknown>
+}

@@ -1,0 +1,783 @@
+import RBush from 'rbush'
+import * as Util from '../../kernel/util'
+import * as DomUtil from '../../kernel/dom/dom-util'
+import { SceneObject } from '../../scene/object'
+import type { Viewport as ViewportInstance } from '../../scene/viewport'
+import type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerIconOptions, MarkerXY, } from './marker.types'
+export type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, } from './marker.types'
+
+/**
+ * Высокопроизводительный canvas-слой для большого числа маркеров (пространственный индекс rbush)
+ */
+
+type RBushIndex = RBush<MarkerData> & {
+  dirty: number
+  total: number
+}
+
+const DEFAULT_HIT = 16
+
+function iconOptionsOf(marker: MarkerItem): MarkerIconOptions | null {
+  return marker.options.icon?.options ?? null
+}
+
+function hitSizeOf(marker: MarkerItem): [number, number] {
+  const explicit = marker.options.hitSize
+  if (explicit) {
+    return [explicit[0], explicit[1]]
+  }
+  const icon = iconOptionsOf(marker)
+  if (icon?.iconSize) {
+    return [icon.iconSize[0], icon.iconSize[1]]
+  }
+  const r = Number(marker.options.radius) || DEFAULT_HIT / 2
+  const pad = (Number(marker.options.weight) || 2) + 2
+  const d = (r + pad) * 2
+  return [d, d]
+}
+
+function isHittable(marker: MarkerItem): boolean {
+  return marker.options.interactive !== false
+}
+
+/**
+ * Прямоугольник hit-test в container-координатах
+ * @param marker 
+ * @param pos 
+ * @returns 
+ */
+function hitRectAt(marker: MarkerItem, pos: MarkerPoint) {
+  const [w, h] = hitSizeOf(marker)
+  const off = marker.options.hitOffset
+  const cx = pos.x + (off ? off[0] : 0)
+  const cy = pos.y + (off ? off[1] : 0)
+  return {
+    minX: cx - w / 2,
+    minY: cy - h / 2,
+    maxX: cx + w / 2,
+    maxY: cy + h / 2,
+  }
+}
+
+type MarkerListener = (event: MouseEvent & { xy?: unknown }, markers: MarkerData[]) => void
+
+export class Marker extends SceneObject {
+  declare options: MarkerLayerOptions & Record<string, unknown>
+
+  constructor(options?: MarkerLayerOptions & Record<string, unknown>) {
+    super()
+    Util.setOptions(this, {
+      pane: 'markerPane',
+      ...options
+    })
+  }
+
+  private _onClickListeners: MarkerListener[] = []
+  private _onHoverListeners: MarkerListener[] = []
+  private _onContextMenuListeners: MarkerListener[] = []
+
+  private _canvas!: HTMLCanvasElement
+  private _context!: CanvasRenderingContext2D
+
+  private _markers: RBushIndex = Object.assign(new RBush<MarkerData>(), { 
+    dirty: 0,
+    total: 0 
+  })
+  private _xyMarkers: RBushIndex = Object.assign(new RBush<MarkerData>(), { 
+    dirty: 0,
+    total: 0
+  })
+
+  /**
+   * Локальная ссылка; SceneObject._map тоже выставляется при addLayer
+   */
+  declare _map: ViewportInstance | null
+
+  /**
+   * Карта, к которой слой уже добавлен (иначе ошибка использования)
+   * @returns 
+   */
+  private _requireViewport(): ViewportInstance {
+    if (!this._map) {
+      throw new Error('Слой Marker не добавлен на карту')
+    }
+
+    return this._map
+  }
+
+  private _imageLookup: MarkerImageLookup = {}
+
+  private _openToolTip?: MarkerItem
+
+  private _dragItem: MarkerItem | null = null
+  private _dragMoved = false
+
+  private _throttledMouseMove = (_event?: MouseEvent): void => {}
+
+  private _onDomClickCapture = (e: MouseEvent): void => {
+    this._interceptPointerEvent(e, 'click')
+  }
+
+  private _onDomContextMenuCapture = (e: MouseEvent): void => {
+    this._interceptPointerEvent(e, 'contextmenu')
+  }
+
+  private _onDomPointerDownCapture = (e: PointerEvent): void => {
+    this._beginDrag(e)
+  }
+
+  private _onDomPointerMove = (e: PointerEvent): void => {
+    this._continueDrag(e)
+  }
+
+  private _onDomPointerUp = (e: PointerEvent): void => {
+    this._endDrag(e)
+  }
+
+  public setOptions(options: MarkerLayerOptions): this {
+    Util.setOptions(this, options as Util.AnyObject)
+    this.redraw()
+    return this
+  }
+
+  public redraw(clear: boolean = true): void {
+    if (clear) {
+      this._context.clearRect(0, 0, this._canvas.width, this._canvas.height)
+    }
+
+    const map = this._map
+    if (!map || !this._xyMarkers) {
+      return
+    }
+
+    if (this._xyMarkers.total > 0 && this._xyMarkers.dirty / this._xyMarkers.total >= 0.1) {
+      const rebuilt = this._xyMarkers.all()
+      this._xyMarkers.clear()
+      this._xyMarkers.load(rebuilt)
+      this._xyMarkers.dirty = 0
+    }
+
+    const mapBounds = map.getBounds()
+    const mapBoxCoords = {
+      minX: mapBounds.getWest(),
+      minY: mapBounds.getSouth(),
+      maxX: mapBounds.getEast(),
+      maxY: mapBounds.getNorth(),
+    }
+
+    const markersInBounds = this._xyMarkers.search(mapBoxCoords)
+    const screenMarkers: MarkerData[] = [] // Отдельный буфер: не смешивать с xy-rebuild
+
+    for (let i = 0; i < markersInBounds.length; i++) {
+      const markerData = markersInBounds[i]
+      const pointPos = map.xyToContainerPoint(markerData.data.getXY())
+      this._drawMarker(markerData.data, pointPos)
+      if (isHittable(markerData.data)) {
+        screenMarkers.push({ ...hitRectAt(markerData.data, pointPos), data: markerData.data })
+      }
+    }
+
+    this._markers.clear()
+    this._markers.load(screenMarkers)
+  }
+
+  public addMarkers(markers: MarkerItem[]): void {
+    const markersInBounds: MarkerData[] = []
+    const xyMarkers: MarkerData[] = []
+    const mapBounds = this._map?.getBounds() // Один getBounds на пакет, не на каждый маркер
+
+    markers.forEach((marker: any) => {
+      if (!marker?.getXY || !marker?.options) {
+        console.error('Слой не является маркером')
+        return
+      }
+
+      const xy = marker.getXY()
+      const isDisplaying = !!mapBounds?.contains(xy)
+      const [markerData, xyData] = this._addMarker(marker, xy, isDisplaying)
+
+      if (isDisplaying && isHittable(marker)) {
+        markersInBounds.push(markerData)
+      }
+
+      xyMarkers.push(xyData)
+    })
+
+    this._markers.load(markersInBounds)
+    this._xyMarkers.load(xyMarkers)
+  }
+
+  public addMarker(marker: MarkerItem): void {
+    const xy = marker.getXY()
+    const isDisplaying = !!this._map?.getBounds().contains(xy)
+    const [markerData, xyData] = this._addMarker(marker, xy, isDisplaying)
+
+    if (isDisplaying && isHittable(marker)) {
+      this._markers.insert(markerData)
+    }
+    this._xyMarkers.insert(xyData)
+  }
+
+  public addLayer(layer: any): void {
+    if (layer?.getXY && layer?.options) {
+      this.addMarker(layer as MarkerItem)
+    } else {
+      console.error('Слой не является маркером')
+    }
+  }
+
+  /**
+   * Обновить координаты item в индексе и перерисовать
+   * @param marker 
+   * @param xy 
+   * @param redraw 
+   */
+  public updateMarkerXY(marker: MarkerItem, xy: MarkerXY, redraw = true): void {
+    this.removeMarker(marker, false)
+    marker.setXY?.(xy)
+    this.addMarker(marker)
+    if (redraw) {
+      this.redraw()
+    }
+  }
+
+  /**
+   * Продолжить drag item с текущего pointer (например после middle->vertex)
+   * @param item 
+   * @param e 
+   * @returns 
+   */
+  public beginItemDrag(item: MarkerItem, e?: PointerEvent): void {
+    if (!item.setXY) {
+      return
+    }
+    ;(item.options as { draggable?: boolean }).draggable = true
+    this._dragItem = item
+    this._dragMoved = false
+    item.onDragStart?.(item.getXY())
+    window.addEventListener('pointermove', this._onDomPointerMove, true)
+    window.addEventListener('pointerup', this._onDomPointerUp, true)
+    e?.preventDefault()
+    e?.stopPropagation()
+  }
+
+  public addLayers(layers: any[]): void {
+    this.addMarkers(layers as MarkerItem[])
+  }
+
+  public removeLayer(layer: any): void {
+    this.removeMarker(layer as MarkerItem, true)
+  }
+
+  public removeMarker(marker: MarkerItem, redraw: boolean): void {
+    const xy = marker.getXY()
+    const isDisplaying = !!this._map?.getBounds().contains(xy)
+    const markerData = {
+      minX: xy.x,
+      minY: xy.y,
+      maxX: xy.x,
+      maxY: xy.y,
+      data: marker,
+    }
+
+    this._xyMarkers.remove(markerData, (a: any, b: any) => a.data._ui_tile_id === b.data._ui_tile_id)
+    this._xyMarkers.total--
+    this._xyMarkers.dirty++
+
+    if (isDisplaying && redraw) {
+      this.redraw()
+    }
+  }
+
+  public onAdd(map: any): void {
+    this._map = map
+    if (!this._canvas) {
+      this._initCanvas()
+    }
+
+    this.getPane()?.appendChild(this._canvas)
+
+    this._throttledMouseMove = Util.throttle(this._onMouseMove, 50, this)
+
+    map.on('moveend', this._reset, this)
+    map.on('zoomend', this._reset, this)
+    map.on('resize', this._reset, this)
+    map.on('mousemove', this._throttledMouseMove, this)
+
+    // Перехват до того, как Kdraw обработает path-слоем под полноэкранным canvas
+    const container = map.getContainer()
+    container.addEventListener('click', this._onDomClickCapture, true)
+    container.addEventListener('contextmenu', this._onDomContextMenuCapture, true)
+    container.addEventListener('pointerdown', this._onDomPointerDownCapture, true)
+  }
+
+  public onRemove(map: any): void {
+    this.getPane()?.removeChild(this._canvas)
+
+    map.off('moveend', this._reset, this)
+    map.off('zoomend', this._reset, this)
+    map.off('resize', this._reset, this)
+    map.off('mousemove', this._throttledMouseMove, this)
+
+    const container = map.getContainer()
+    container.removeEventListener('click', this._onDomClickCapture, true)
+    container.removeEventListener('contextmenu', this._onDomContextMenuCapture, true)
+    container.removeEventListener('pointerdown', this._onDomPointerDownCapture, true)
+    window.removeEventListener('pointermove', this._onDomPointerMove, true)
+    window.removeEventListener('pointerup', this._onDomPointerUp, true)
+    this._dragItem = null
+  }
+
+  public addTo(map: any): this {
+    map.addLayer(this)
+    return this
+  }
+
+  public clearLayers(): void {
+    this._xyMarkers.clear()
+    this._markers.clear()
+    this.redraw()
+  }
+
+  public eachMarker(callback: (marker: MarkerItem) => void): void {
+    if (!this._xyMarkers?.all) {
+      return
+    }
+
+    const all = this._xyMarkers.all() as MarkerData[]
+    for (const item of all) {
+      if (item?.data) {
+        callback(item.data)
+      }
+    }
+  }
+
+  public searchAtPoint(x: number, y: number, radiusPx = 0): MarkerItem[] {
+    if (!this._markers?.search) {
+      return []
+    }
+
+    const pad = Math.max(0, Number(radiusPx) || 0)
+    const found = this._markers.search({
+      minX: x - pad,
+      minY: y - pad,
+      maxX: x + pad,
+      maxY: y + pad,
+    }) as MarkerData[]
+    const out: MarkerItem[] = []
+    const seen = new Set<any>()
+    for (const item of found || []) {
+      if (item?.data && !seen.has(item.data)) {
+        seen.add(item.data)
+        out.push(item.data)
+      }
+    }
+
+    return out
+  }
+
+  public eachMarkerInBounds(bounds: any | null, callback: (marker: MarkerItem) => void): void {
+    if (!this._xyMarkers) {
+      return
+    }
+
+    if (!bounds?.getWest) {
+      this.eachMarker(callback)
+      return
+    }
+
+    const box = {
+      minX: bounds.getWest(),
+      minY: bounds.getSouth(),
+      maxX: bounds.getEast(),
+      maxY: bounds.getNorth()
+    }
+    const found = this._xyMarkers.search(box) as MarkerData[]
+    for (const item of found) {
+      if (item?.data) {
+        callback(item.data)
+      }
+    }
+  }
+
+  public addOnClickListener(listener: (event: any, markers: MarkerData[]) => void): void {
+    this._onClickListeners.push(listener)
+  }
+
+  public addOnHoverListener(listener: (event: any, markers: MarkerData[]) => void): void {
+    this._onHoverListeners.push(listener)
+  }
+
+  public addOnContextMenuListener(listener: (event: any, markers: MarkerData[]) => void): void {
+    this._onContextMenuListeners.push(listener)
+  }
+
+  private _addMarker(marker: MarkerItem, xy: any, isDisplaying: boolean): [MarkerData, MarkerData] {
+    const pointPos = this._requireViewport().xyToContainerPoint(xy)
+    const markerData = {
+      ...hitRectAt(marker, pointPos),
+      data: marker,
+    }
+
+    const xyData = {
+      minX: xy.x,
+      minY: xy.y,
+      maxX: xy.x,
+      maxY: xy.y,
+      data: marker,
+    }
+
+    this._xyMarkers.dirty++
+    this._xyMarkers.total++
+
+    if (isDisplaying) {
+      this._drawMarker(marker, pointPos)
+    }
+
+    return [markerData, xyData]
+  }
+
+  private _drawMarker(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const icon = iconOptionsOf(marker)
+    const iconUrl = icon?.iconUrl
+    const shape = marker.options.shape
+
+    // circle + icon: фон под иконкой; без icon круг рисуется по умолчанию, none - только подпись
+    if (shape === 'circle' || (!iconUrl && shape !== 'none')) {
+      this._drawCircle(marker, pointPos)
+    }
+
+    if (iconUrl) {
+      if (!marker.canvas_img) {
+        if (this._imageLookup[iconUrl]) {
+          marker.canvas_img = this._imageLookup[iconUrl][0]
+          if (!this._imageLookup[iconUrl][1]) {
+            this._imageLookup[iconUrl][2].push([marker, pointPos])
+          } else {
+            this._drawImage(marker, pointPos)
+          }
+        } else {
+          const img = new Image()
+          img.src = iconUrl
+          marker.canvas_img = img
+          this._imageLookup[iconUrl] = [img, false, [[marker, pointPos]]]
+
+          img.onload = () => {
+            this._imageLookup[iconUrl][1] = true
+            this._imageLookup[iconUrl][2].forEach(([m, p]) => this._drawImage(m, p))
+          }
+
+          img.onerror = () => {
+            console.warn(`Не удалось загрузить иконку: ${iconUrl}`)
+            delete this._imageLookup[iconUrl]
+          }
+        }
+      } else {
+        this._drawImage(marker, pointPos)
+      }
+    }
+
+    this._drawLabel(marker, pointPos)
+  }
+
+  private _drawCircle(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const r = Number(marker.options.radius) || 6
+    const stroke = marker.options.color || '#3388ff'
+    const fill = marker.options.fillColor || '#ffffff'
+    const weight = Number(marker.options.weight) || 2
+    const opacity = marker.options.opacity ?? 1
+    const fillOpacity = marker.options.fillOpacity ?? 1
+
+    this._context.save()
+    this._context.beginPath()
+    this._context.arc(pointPos.x, pointPos.y, r, 0, Math.PI * 2)
+    this._context.globalAlpha = fillOpacity
+    this._context.fillStyle = fill
+    this._context.fill()
+    this._context.globalAlpha = opacity
+    this._context.strokeStyle = stroke
+    this._context.lineWidth = weight
+    this._context.stroke()
+    this._context.restore()
+  }
+
+  private _resolveIconSize(marker: MarkerItem): number[] {
+    const zoomFn = this.options.iconSizeForZoom || marker.options.iconSizeForZoom
+    if (zoomFn && this._map) {
+      return zoomFn(this._requireViewport().getZoom())
+    }
+    return hitSizeOf(marker)
+  }
+
+  private _drawImage(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const icon = iconOptionsOf(marker)
+    const iconAnchor = icon?.iconAnchor
+    const newSize = this._resolveIconSize(marker)
+    const anchor = iconAnchor || [newSize[0] / 2, newSize[1] / 2]
+
+    const tempX = pointPos.x - anchor[0]
+    const tempY = pointPos.y - anchor[1]
+
+    try {
+      if (marker.canvas_img && marker.canvas_img.complete && marker.canvas_img.naturalWidth > 0) {
+        this._context.drawImage(marker.canvas_img, tempX, tempY, newSize[0], newSize[1])
+      }
+    } catch (e) {
+      console.warn(e)
+    }
+  }
+
+  private _drawLabel(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const label = marker.options.label
+    if (!label) {
+      return
+    }
+
+    const style = marker.options.labelStyle || {}
+    const hasSize = !!(marker.options.hitSize || iconOptionsOf(marker) || marker.options.shape !== 'none')
+    const size = hasSize ? this._resolveIconSize(marker) : [0, 0]
+    const offsetX = style.offsetX ?? size[0] / 2 + 4
+    const offsetY = style.offsetY ?? 0
+    const ctx = this._context
+
+    ctx.save()
+    ctx.font = style.font || '12px sans-serif'
+    ctx.textAlign = style.align || 'left'
+    ctx.textBaseline = 'middle'
+
+    let text = label
+    if (style.maxWidth && ctx.measureText(text).width > style.maxWidth) {
+      while (text.length > 1 && ctx.measureText(`${text}...`).width > style.maxWidth) {
+        text = text.slice(0, -1)
+      }
+      text = `${text}...`
+    }
+
+    const x = pointPos.x + offsetX
+    const y = pointPos.y + offsetY
+
+    if (style.background || style.borderColor) {
+      const [padX, padY] = Array.isArray(style.padding)
+        ? style.padding
+        : [style.padding ?? 4, style.padding ?? 2]
+      const fontPx = Number(/(\d+(?:\.\d+)?)px/.exec(ctx.font)?.[1]) || 12
+      const textW = ctx.measureText(text).width
+      const boxW = textW + padX * 2
+      const boxH = fontPx * 1.3 + padY * 2
+      const align = ctx.textAlign
+      const left = align === 'center' ? x - textW / 2 - padX : align === 'right' || align === 'end' ? x - textW - padX : x - padX
+      const top = y - boxH / 2
+      const radius = Math.min(style.borderRadius ?? 4, boxH / 2)
+
+      ctx.beginPath()
+      ctx.moveTo(left + radius, top)
+      ctx.arcTo(left + boxW, top, left + boxW, top + boxH, radius)
+      ctx.arcTo(left + boxW, top + boxH, left, top + boxH, radius)
+      ctx.arcTo(left, top + boxH, left, top, radius)
+      ctx.arcTo(left, top, left + boxW, top, radius)
+      ctx.closePath()
+      if (style.background) {
+        ctx.fillStyle = style.background
+        ctx.fill()
+      }
+      if (style.borderColor) {
+        ctx.strokeStyle = style.borderColor
+        ctx.lineWidth = style.borderWidth ?? 1
+        ctx.stroke()
+      }
+    }
+
+    ctx.fillStyle = style.color || '#111'
+    ctx.fillText(text, x, y)
+    ctx.restore()
+  }
+
+  private _beginDrag(e: PointerEvent): void {
+    if (!this._map || e.button !== 0) {
+      return
+    }
+
+    const containerPoint = this._requireViewport().mouseEventToContainerPoint(e)
+    const hit = this._hitMarkersAt(containerPoint.x, containerPoint.y)
+    const item = hit[0]?.data
+    if (!item) {
+      return
+    }
+
+    item.onPointerDown?.(e)
+
+    if (!item.options?.draggable || !item.setXY) {
+      return
+    }
+
+    e.stopPropagation()
+    e.preventDefault()
+    this._dragItem = item
+    this._dragMoved = false
+    item.onDragStart?.(item.getXY())
+    window.addEventListener('pointermove', this._onDomPointerMove, true)
+    window.addEventListener('pointerup', this._onDomPointerUp, true)
+  }
+
+  private _continueDrag(e: PointerEvent): void {
+    if (!this._dragItem || !this._map) {
+      return
+    }
+
+    e.stopPropagation()
+    e.preventDefault()
+    const containerPoint = this._requireViewport().mouseEventToContainerPoint(e)
+    const xy = this._requireViewport().containerPointToXY(containerPoint)
+    this.updateMarkerXY(this._dragItem, { x: xy.x, y: xy.y }, true)
+    this._dragMoved = true
+    this._dragItem.onDrag?.({ x: xy.x, y: xy.y })
+  }
+
+  private _endDrag(e: PointerEvent): void {
+    if (!this._dragItem) {
+      return
+    }
+
+    e.stopPropagation()
+    window.removeEventListener('pointermove', this._onDomPointerMove, true)
+    window.removeEventListener('pointerup', this._onDomPointerUp, true)
+
+    const item = this._dragItem
+    this._dragItem = null
+    if (this._dragMoved) {
+      item.onDragEnd?.(item.getXY())
+    }
+    this._dragMoved = false
+  }
+
+  private _reset(): void {
+    const topLeft = this._requireViewport().containerPointToLayerPoint([0, 0])
+    DomUtil.setPosition(this._canvas, topLeft)
+
+    const size = this._requireViewport().getSize()
+    this._canvas.width = size.x
+    this._canvas.height = size.y
+
+    this.redraw()
+  }
+
+  private _hitMarkersAt(x: number, y: number): MarkerData[] {
+    if (!this._markers?.search) {
+      return []
+    }
+
+    return this._markers.search({
+      minX: x,
+      minY: y,
+      maxX: x,
+      maxY: y
+    }) as MarkerData[]
+  }
+
+  private _kdrawEventFromDom(e: MouseEvent, type: string) {
+    const containerPoint = this._requireViewport().mouseEventToContainerPoint(e)
+    const layerPoint = this._requireViewport().containerPointToLayerPoint(containerPoint)
+    return {
+      type,
+      originalEvent: e,
+      containerPoint,
+      layerPoint,
+      xy: this._requireViewport().layerPointToXY(layerPoint)
+    }
+  }
+
+  /**
+   * Если под курсором canvas-маркер - останавливает DOM-событие, чтобы path-canvas ниже его не получил, затем вызывает слушателей маркера
+   * @param e 
+   * @param type 
+   * @returns 
+   */
+  private _interceptPointerEvent(e: MouseEvent, type: 'click' | 'contextmenu'): void {
+    if (!this._map || !this._markers) {
+      return
+    }
+
+    const containerPoint = this._requireViewport().mouseEventToContainerPoint(e)
+    const ret = this._hitMarkersAt(containerPoint.x, containerPoint.y)
+    if (!ret.length) {
+      return
+    }
+
+    e.stopPropagation()
+    if (type === 'contextmenu') {
+      e.preventDefault()
+    }
+
+    const event = this._kdrawEventFromDom(e, type)
+    const top = ret[0]?.data
+    if (type === 'click') {
+      if (top?.getPopup?.()) {
+        top.openPopup()
+      }
+      top?.onClick?.(event)
+      this._onClickListeners.forEach((listener: any) => listener(event, ret))
+    } else {
+      top?.onContextMenu?.(event)
+      this._onContextMenuListeners.forEach((listener: any) => listener(event, ret))
+    }
+  }
+
+  private _onMouseMove(event: any): void {
+    if (!this._markers) {
+      return
+    }
+
+    const { x, y } = event.containerPoint
+
+    if (this._openToolTip) {
+      this._openToolTip.closeTooltip()
+      delete this._openToolTip
+    }
+
+    const ret = this._hitMarkersAt(x, y)
+
+    if (ret.length > 0) {
+      this._requireViewport().getContainer().style.cursor = 'pointer'
+      if (ret[0].data.getTooltip()) {
+        this._openToolTip = ret[0].data
+        ret[0].data.openTooltip()
+      }
+      this._onHoverListeners.forEach((listener: any) => listener(event, ret))
+    } else {
+      this._requireViewport().getContainer().style.cursor = ''
+      this._onHoverListeners.forEach((listener: any) => listener(event, []))
+    }
+  }
+
+  /**
+   * Показать/скрыть весь canvas слоя (hit-test скрытого слоя не отключается - для интерактивных item используйте removeMarker)
+   * @param visible 
+   */
+  public setVisible(visible: boolean): void {
+    if (this._canvas) {
+      this._canvas.style.display = visible ? '' : 'none'
+    }
+  }
+
+  public bringToFront(): void {
+    DomUtil.toFront(this._canvas)
+  }
+
+  public bringToBack(): void {
+    DomUtil.toBack(this._canvas)
+  }
+
+  private _initCanvas(): void {
+    this._canvas = DomUtil.create('canvas', 'kdraw-marker-layer kdraw-layer') as HTMLCanvasElement
+    this._canvas.style.pointerEvents = 'none'
+
+    const size = this._requireViewport().getSize()
+    this._canvas.width = size.x
+    this._canvas.height = size.y
+
+    this._context = this._canvas.getContext('2d') as CanvasRenderingContext2D
+
+    const animated = this._requireViewport().options.zoomAnimation
+    DomUtil.create('canvas', `kdraw-zoom-${animated ? 'animated' : 'hide'}`)
+  }
+}

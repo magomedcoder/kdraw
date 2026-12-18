@@ -1,82 +1,23 @@
 {
-  "name": "kdraw",
+  "name": "@kdraw/root",
   "version": "0.1.0",
   "private": true,
-  "description": "Библиотека интерактивных карт и схем - слои, объекты, геометрия и редактирование",
+  "description": "KDraw workspace - @kdraw/core и @kdraw/vue",
   "license": "",
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
-  "keywords": [
-    "kdraw",
-    "map",
-    "schema",
-    "drawing",
-    "geometry",
-    "vector",
-    "tiles",
-    "geojson"
-  ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false && yarn workspace kdraw-vue typecheck",
-    "build": "tsc -p tsconfig.build.json && yarn workspace kdraw-vue build",
-    "prepare": "tsc -p tsconfig.build.json",
-    "prepack": "npm run build"
+    "typecheck": "yarn workspace @kdraw/core typecheck && yarn workspace @kdraw/vue typecheck",
+    "build": "yarn workspace @kdraw/core build && yarn workspace @kdraw/vue build",
+    "test": "yarn workspace @kdraw/core test",
+    "prepare": "yarn workspace @kdraw/core build"
   },
-  "sideEffects": [
-    "*.css",
-    "./dist/tools/**",
-    "./dist/surfaces/**",
-    "./dist/map/**",
-    "./dist/geometry-model/**",
-    "./dist/scene/layer-overlays.js"
-  ],
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    },
-    "./geo": {
-      "types": "./dist/surfaces/geo/index.d.ts",
-      "import": "./dist/surfaces/geo/index.js"
-    },
-    "./plane": {
-      "types": "./dist/surfaces/plane/index.d.ts",
-      "import": "./dist/surfaces/plane/index.js"
-    },
-    "./graph": {
-      "types": "./dist/graph/index.d.ts",
-      "import": "./dist/graph/index.js"
-    },
-    "./css": "./src/css/index.css",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "dist",
-    "src/css",
-    "README.md"
-  ],
   "engines": {
     "node": ">=20"
   },
-  "dependencies": {
-    "rbush": "^4.0.1"
-  },
   "devDependencies": {
-    "@types/rbush": "^4.0.0",
     "typescript": "~5.9.0"
-  },
-  "peerDependencies": {
-    "typescript": ">=5.0.0"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
   }
 }

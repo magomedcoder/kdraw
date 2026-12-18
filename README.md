@@ -4,49 +4,43 @@
 
 ### Установка
 
-Из git:
-
-```bash
-yarn add git+https://github.com/magomedcoder/kdraw.git
-# или ветка / коммит
-# yarn add git+https://github.com/magomedcoder/kdraw.git#main
-# yarn add git+https://github.com/magomedcoder/kdraw.git#<commit>
-```
-
-В package.json:
-
-```json
-"kdraw": "git+https://github.com/magomedcoder/kdraw.git"
-```
-
 Локально:
 
 ```bash
-yarn add file:../kdraw
+yarn add @kdraw/core@file:../kdraw/packages/core
+yarn add @kdraw/vue@file:../kdraw/packages/vue # опционально, Vue 3
 ```
 
-Vue-адаптер (отдельный пакет):
+Из git (подкаталог пакета):
 
 ```bash
-yarn add file:../kdraw/packages/vue
+yarn add @kdraw/core@git+https://github.com/magomedcoder/kdraw.git#path:packages/core
+# yarn add @kdraw/vue@git+https://github.com/magomedcoder/kdraw.git#path:packages/vue
+```
+
+В `package.json`:
+
+```json
+"@kdraw/core": "file:../kdraw/packages/core",
+"@kdraw/vue": "file:../kdraw/packages/vue"
 ```
 
 ---
 
 
 ```ts
-import * as kdraw from 'kdraw'
-import { tileLayer, xy } from 'kdraw/geo' // карта / тайлы
-import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
-import { mountGraphScene, layoutToSceneXY } from 'kdraw/graph' // граф на plane
-import { useKDraw, useKDrawPlane } from 'kdraw-vue' // Vue 3
-import 'kdraw/css'
+import * as kdraw from '@kdraw/core'
+import { tileLayer, xy } from '@kdraw/core/geo' // карта / тайлы
+import { createPlaneViewport, destroyPlaneViewport } from '@kdraw/core/plane'
+import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на plane
+import { useKDraw, useKDrawPlane } from '@kdraw/vue' // Vue 3
+import '@kdraw/core/css'
 ```
 
-**x = lat** - широта (север-юг).  
-**y = lng** - долгота (запад-восток).
+**x = lng** - долгота (запад-восток).  
+**y = lat** - широта (север-юг).
 
-В kdraw координаты сцены всегда в порядке `(x, y)` = `(lat, lng)`, а не как в GeoJSON (`[lng, lat]`).
+В kdraw координаты сцены в порядке `(x, y)` = `(lng, lat)`.
 
 Не путать `XY` (сцена) с `Point` (пиксели экрана/слоя).
 
@@ -56,15 +50,15 @@ import 'kdraw/css'
 ### XY / xy / toXY
 
 ```ts
-const a = kdraw.xy(55.75, 37.61)
-const b = new kdraw.XY(55.76, 37.62)
-const c = kdraw.xy([55.75, 37.61])
+const a = kdraw.xy(37.61, 55.75)
+const b = new kdraw.XY(37.62, 55.76)
+const c = kdraw.xy([37.61, 55.75])
 const d = kdraw.xy({
-  x: 55.75,
-  y: 37.61
+  x: 37.61,
+  y: 55.75
 })
-// внешний API с lat/lng -> числами в xy(x, y)
-const e = kdraw.xy(row.lat, row.lng)
+// внешний API xy(lng, lat)
+const e = kdraw.xy(row.lng, row.lat)
 
 a.equals(b)
 a.distanceTo(b) // метры на Earth CRS
@@ -78,15 +72,15 @@ a.toString()
 
 ```ts
 const box = kdraw.xyBounds(
-  [55.74, 37.60],
-  [55.76, 37.62]
+  [37.60, 55.74],
+  [37.62, 55.76]
 )
 const box2 = kdraw.xyBounds([
-  [55.74, 37.60],
-  [55.76, 37.62],
+  [37.60, 55.74],
+  [37.62, 55.76],
 ])
 
-box.extend([55.77, 37.63])
+box.extend([37.63, 55.77])
 box.pad(0.1)
 box.getCenter()
 box.getSouthWest()
@@ -97,7 +91,7 @@ box.getWest()
 box.getSouth()
 box.getEast()
 box.getNorth()
-box.contains([55.75, 37.61])
+box.contains([37.61, 55.75])
 box.intersects(box2)
 box.overlaps(box2)
 box.toBBoxString() // west,south,east,north
@@ -135,7 +129,7 @@ p.toString()
 ```ts
 // Карта
 const kd = kdraw.viewport(document.getElementById('map')!, {
-  center: [55.75, 37.61],
+  center: [37.61, 55.75],
   zoom: 12,
   minZoom: 2,
   maxZoom: 18,
@@ -166,27 +160,27 @@ kd.getContainer()
 ### Вид и зум
 
 ```ts
-kd.setView([55.75, 37.61], 14)
+kd.setView([37.61, 55.75], 14)
 kd.setZoom(13)
 kd.zoomIn()
 kd.zoomOut(1)
-kd.setZoomAround([55.75, 37.61], 15)
+kd.setZoomAround([37.61, 55.75], 15)
 kd.fitBounds(
   [
-    [55.74, 37.60],
-    [55.76, 37.62]
+    [37.60, 55.74],
+    [37.62, 55.76]
   ],
   { 
     padding: [20, 20]
   }
 )
 kd.fitWorld()
-kd.panTo([55.76, 37.63])
+kd.panTo([37.63, 55.76])
 kd.panBy([100, 50]) // пиксели
-kd.flyTo([55.75, 37.61], 15)
-kd.flyToBounds([[55.74, 37.60], [55.76, 37.62]])
-kd.panInsideBounds([[55.7, 37.5], [55.8, 37.7]])
-kd.panInside([55.75, 37.61], { padding: [40, 40] })
+kd.flyTo([37.61, 55.75], 15)
+kd.flyToBounds([[37.60, 55.74], [37.62, 55.76]])
+kd.panInsideBounds([[37.5, 55.7], [37.7, 55.8]])
+kd.panInside([37.61, 55.75], { padding: [40, 40] })
 kd.setMaxBounds([[-90, -180], [90, 180]])
 kd.setMinZoom(3)
 kd.setMaxZoom(18)
@@ -246,9 +240,9 @@ kd.createPane('myPane')
 ### Popup / tooltip на карте
 
 ```ts
-kd.openPopup('текст', [55.75, 37.61])
+kd.openPopup('текст', [37.61, 55.75])
 kd.closePopup()
-kd.openTooltip('tip', [55.75, 37.61])
+kd.openTooltip('tip', [37.61, 55.75])
 kd.closeTooltip()
 ```
 
@@ -274,7 +268,7 @@ layer.removeFrom(kd)
 layer.bindPopup('HTML или DOM', { maxWidth: 300 })
 layer.unbindPopup()
 layer.openPopup()
-layer.openPopup([55.75, 37.61])
+layer.openPopup([37.61, 55.75])
 layer.closePopup()
 layer.togglePopup()
 layer.isPopupOpen()
@@ -292,7 +286,8 @@ layer.getTooltip()
 
 layer.bindContextMenu({
   contextmenuItems: [{ 
-    text: 'Удалить', callback: () => layer.remove()
+    text: 'Удалить', 
+    callback: () => layer.remove()
   }],
 })
 layer.unbindContextMenu()
@@ -315,8 +310,8 @@ layer.off('click', handler)
 const popup = kdraw.popup({
   maxWidth: 240
 })
-  .setContent('hi')
-  .setXY([55.75, 37.61])
+  .setContent('Привет')
+  .setXY([37.61, 55.75])
 popup.openOn(kd)
 popup.close()
 popup.getXY()
@@ -326,8 +321,8 @@ popup.bringToBack()
 const tip = kdraw.tooltip({ 
   direction: 'top'
 })
-  .setContent('tip')
-  .setXY([55.75, 37.61])
+  .setContent('Привет')
+  .setXY([37.61, 55.75])
 tip.openOn(kd)
 tip.setOpacity(0.9)
 ```
@@ -363,8 +358,8 @@ path.eachXY((xy) => console.log(xy.x, xy.y))
 ```ts
 const line = kdraw.polyline(
   [
-    [55.75, 37.61],
-    [55.76, 37.63],
+    [37.61, 55.75],
+    [37.63, 55.76],
   ],
   { 
     color: '#e11',
@@ -374,10 +369,10 @@ const line = kdraw.polyline(
 
 line.getXYs()
 line.setXYs([
-  [55.75, 37.61],
-  [55.77, 37.64],
+  [37.61, 55.75],
+  [37.64, 55.77],
 ])
-line.addXY([55.78, 37.65])
+line.addXY([37.65, 55.78])
 line.isEmpty()
 line.getCenter()
 line.getBounds()
@@ -395,9 +390,9 @@ line.toggleEdit()
 ```ts
 const poly = kdraw.polygon(
   [
-    [55.75, 37.61],
-    [55.75, 37.63],
-    [55.74, 37.63],
+    [37.61, 55.75],
+    [37.63, 55.75],
+    [37.63, 55.74],
   ],
   {
     color: '#06c',
@@ -420,28 +415,28 @@ poly.disableEdit()
 ```ts
 const rect = kdraw.rectangle(
   [
-    [55.74, 37.60],
-    [55.76, 37.62],
+    [37.60, 55.74],
+    [37.62, 55.76],
   ],
   { fillOpacity: 0.1 }
 ).addTo(kd)
 
 rect.getBounds()
-rect.setBounds(kdraw.xyBounds([55.74, 37.60], [55.76, 37.62]))
+rect.setBounds(kdraw.xyBounds([37.60, 55.74], [37.62, 55.76]))
 ```
 
 ### circle / Circle (радиус в метрах на geo)
 
 ```ts
 const circle = kdraw.circle(
-  [55.75, 37.61],
+  [37.61, 55.75],
   {
     radius: 200,
     color: '#06c'
   }
 ).addTo(kd)
 circle.getXY()
-circle.setXY([55.751, 37.611])
+circle.setXY([37.611, 55.751])
 circle.getRadius()
 circle.setRadius(300)
 circle.getBounds()
@@ -452,14 +447,14 @@ circle.setStyle({ fillOpacity: 0.3 })
 
 ```ts
 const cm = kdraw.circleMarker(
-  [55.75, 37.61],
+  [37.61, 55.75],
   {
     radius: 8,
     fillColor: '#e11'
   }
 ).addTo(kd)
 cm.getXY()
-cm.setXY([55.75, 37.62])
+cm.setXY([37.62, 55.75])
 cm.getRadius()
 cm.setRadius(12)
 cm.toGeoJSON()
@@ -469,7 +464,7 @@ cm.toGeoJSON()
 
 ```ts
 const c = kdraw.circle(
-  [55.75, 37.61],
+  [37.61, 55.75],
   {
     radius: 50,
     draggable: true
@@ -484,41 +479,42 @@ c.on('drag dragstart dragend', (e) => console.log(e.xy))
 
 ---
 
-## 5. Marker / Icon
+## 5. Marker (canvas)
 
 ```ts
-const icon = kdraw.icon({
-  iconUrl: '/icons/pin.svg',
-  iconSize: [24, 24],
-  iconAnchor: [12, 24],
-  popupAnchor: [0, -24],
+const layer = new kdraw.Marker().addTo(kd)
+const pin = kdraw.createMarkerItem({
+  xy: {
+    x: 37.61,
+    y: 55.75
+  },
+  icon: {
+    options: {
+      iconUrl: '/icons/pin.svg',
+      iconSize: [24, 24]
+    }
+  },
+  label: 'A',
+  labelStyle: {
+    color: '#111',
+    offsetX: 14
+  },
+  draggable: true
 })
-const div = kdraw.divIcon({ 
-  className: 'pin',
-  html: '<b>1</b>',
-  iconSize: [20, 20]
-})
+layer.addMarker(pin)
 
-const marker = kdraw.marker(
-  [55.75, 37.61],
-  { 
-    icon,
-    draggable: true
-  }
-).addTo(kd)
-marker.getXY()
-marker.setXY([55.76, 37.62])
-marker.setIcon(div)
-marker.getIcon()
-marker.setZIndexOffset(1000)
-marker.setOpacity(0.8)
-marker.getElement()
-marker.update()
-marker.toGeoJSON()
-marker.enableEdit()
-marker.disableEdit()
-marker.toggleEdit()
-marker.editEnabled()
+// Ручка без картинки
+layer.addMarker(kdraw.createMarkerItem({
+  xy: {
+    x: 37.62,
+    y: 55.76
+  },
+  shape: 'circle',
+  radius: 6,
+  color: '#3388ff',
+  fillColor: '#fff',
+  draggable: true
+}))
 ```
 
 ---
@@ -567,7 +563,7 @@ const doc = kdraw.document()
   .addTo(kd)
 
 // или createDocument([layer1, layer2])
-doc.addObject(kdraw.marker([0, 0]))
+doc.addObject(kdraw.circleMarker([0, 0]))
 doc.hasObject(obj)
 doc.removeObject(obj)
 doc.eachObject((o) => {})
@@ -591,7 +587,9 @@ const gj = kdraw.geoJSON(featureCollection, {
 gj.addData(moreFeatures)
 gj.resetStyle()
 gj.resetStyle(oneLayer)
-gj.setStyle({ weight: 2 })
+gj.setStyle({
+  weight: 2
+})
 gj.setStyle((feature) => ({ 
   color: feature.properties?.color
 }))
@@ -600,7 +598,7 @@ gj.setStyle((feature) => ({
 Хелперы координат (именованные экспорты):
 
 ```ts
-kdraw.coordsToXY([lng, lat]) // GeoJSON order -> XY
+kdraw.coordsToXY([lng, lat]) // = XY(lng, lat)
 kdraw.xyToCoords(xy)
 kdraw.coordsToXYs(coords, levelsDeep, coordsToXY)
 kdraw.geometryToLayer(feature, options)
@@ -680,7 +678,7 @@ kdraw.viewport(el, {
 
 ---
 
-## 8. LabelText / Canvas / CanvasMarker / Ruler
+## 8. LabelText / Canvas / Marker / Ruler
 
 ```ts
 const labels = new kdraw.LabelText({
@@ -694,7 +692,7 @@ const kd = kdraw.viewport(el, {
 })
 
 kdraw.polyline(xys, {
-  text: 'Волокно',
+  text: 'Линии',
   textColor: '#111',
   textSize: 12,
   textAlign: 'center',
@@ -706,7 +704,19 @@ kdraw.polyline(xys, {
   renderer: canvas
 }).addTo(kd)
 
-const pins = new kdraw.CanvasMarker({ }).addTo(kd)
+const pins = new kdraw.Marker({ }).addTo(kd)
+pins.addMarker(kdraw.createMarkerItem({
+  xy: {
+    x: 37.61,
+    y: 55.75
+  },
+  icon: {
+    options: {
+      iconUrl: '/icons/pin.svg',
+      iconSize: [24, 24]
+    }
+  }
+}))
 
 const ruler = new kdraw.Ruler(kd, {
   getColor: () => '#392424'
@@ -724,7 +734,7 @@ ruler.show(false)
 ### useTool / registry
 
 ```ts
-import { useTool, registerTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from 'kdraw'
+import { useTool, registerTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from '@kdraw/core'
 
 const draw = useTool(kd, drawPolylineTool({
   color: '#e11'
@@ -744,7 +754,7 @@ useTool(line, vertexEditTool(kd))
 ```ts
 kd.editTools.startPolyline()
 kd.editTools.startPolygon()
-kd.editTools.startMarker()
+kd.editTools.startMarker() // точка - CircleMarker (options.markerClass)
 kd.editTools.stopDrawing()
 ```
 
@@ -763,13 +773,13 @@ line.editEnabled()
 
 ```ts
 const kd = kdraw.viewport(el, {
-  center: [55.75, 37.61],
+  center: [37.61, 55.75],
   zoom: 12,
   contextmenu: true,
   contextmenuItems: [
     {
       text: 'Маркер здесь',
-      callback: (e) => kdraw.marker(e.xy).addTo(kd),
+      callback: (e) => kdraw.circleMarker(e.xy).addTo(kd),
     },
     {
       separator: true
@@ -798,12 +808,12 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 
 ---
 
-### Graph на plane kdraw/graph
+### Graph на plane @kdraw/core/graph
 
 ```ts
-import * as kdraw from 'kdraw'
-import { createPlaneViewport } from 'kdraw/plane'
-import { mountGraphScene } from 'kdraw/graph'
+import * as kdraw from '@kdraw/core'
+import { createPlaneViewport } from '@kdraw/core/plane'
+import { mountGraphScene } from '@kdraw/core/graph'
 
 const map = createPlaneViewport(el, {
   center: {
@@ -856,19 +866,19 @@ const mount = mountGraphScene(layers, {
 
 ---
 
-## 12. Vue (kdraw-vue)
+## 12. Vue (@kdraw/vue)
 
 ```ts
 import { ref } from 'vue'
-import * as kdraw from 'kdraw'
-import { useKDraw, useKDrawPlane } from 'kdraw-vue'
-import 'kdraw/css'
+import * as kdraw from '@kdraw/core'
+import { useKDraw, useKDrawPlane } from '@kdraw/vue'
+import '@kdraw/core/css'
 
 const el = ref<HTMLElement | null>(null)
 
 // Карта
 const { viewport } = useKDraw(el, {
-  center: [55.75, 37.61],
+  center: [37.61, 55.75],
   zoom: 12,
   editable: true,
   contextmenu: true,

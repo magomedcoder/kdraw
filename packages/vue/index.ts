@@ -1,9 +1,9 @@
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import type { Ref, ShallowRef } from 'vue'
-import { viewport } from 'kdraw'
-import type { Viewport, ViewportOptions } from 'kdraw'
-import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
-import type { PlaneViewportOptions } from 'kdraw/plane'
+import { viewport } from '@kdraw/core'
+import type { Viewport, ViewportOptions } from '@kdraw/core'
+import { createPlaneViewport, destroyPlaneViewport } from '@kdraw/core/plane'
+import type { PlaneViewportOptions } from '@kdraw/core/plane'
 
 export type UseKDrawReady = (viewport: Viewport) => void
 
