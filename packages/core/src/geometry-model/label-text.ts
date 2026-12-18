@@ -1,6 +1,5 @@
 import * as Util from '../kernel/util'
 import Browser from '../kernel/browser'
-import * as DomUtil from '../kernel/dom/dom-util'
 import { toPoint } from '../kernel/math/point'
 import type { KdrawLabelTextRendererOptions } from '../types'
 import { Renderer } from '../render/renderer'
@@ -32,46 +31,41 @@ export class LabelText extends Canvas {
     this._labelCollision = Object.create(null)
   }
 
-  _updateTransform(center: any, zoom: number) {
-    super._updateTransform(center, zoom)
-    const scale = this._map!.getZoomScale(zoom, this._zoom),
-      position = DomUtil.getPosition(this._container!),
-      viewHalf = this._map!.getSize().multiplyBy(0.5 + this.options.padding!),
-      currentCenterPoint = this._map!.project(this._center, zoom),
-      destCenterPoint = this._map!.project(center, zoom),
-      centerOffset = destCenterPoint.subtract(currentCenterPoint),
-      topLeftOffset = viewHalf.multiplyBy(-scale)
-        .add(position)
-        .add(viewHalf)
-        .subtract(centerOffset)
-    DomUtil.setTransform(this._containerText, topLeftOffset, scale)
-  }
-
   _initContainer() {
     super._initContainer()
-    // Только отрисовка подписей: события мыши остаются на path-canvas (_container), иначе верхний слой перехватывает PathDrag / hit-test
+    // Off-DOM буфер подписей; в world canvas блитится сразу над path-буфером этого рендерера
     this._containerText = document.createElement('canvas')
-    this._containerText.style.pointerEvents = 'none'
     this._ctxLabel = this._containerText.getContext('2d')!
-    DomUtil.addClass(this._containerText, 'kdraw-zoom-animated')
-    this.getPane().appendChild(this._containerText)
+  }
+
+  _worldSubOrder(): number {
+    return 3
+  }
+
+  _partialComposite(): boolean {
+    return false
+  }
+
+  _worldBuffers(): HTMLCanvasElement[] {
+    const buffers = super._worldBuffers()
+    if (this._containerText) {
+      buffers.push(this._containerText)
+    }
+    return buffers
   }
 
   _update() {
+    if (this._map!._animatingZoom && this._bounds) {
+      return
+    }
     Renderer.prototype._update.call(this)
     this._labelCollision = Object.create(null)
     const b = this._bounds!
     const container = this._containerText
     const size = b.getSize()
     const m = Browser.retina ? 2 : 1
-    DomUtil.setPosition(container, b.min!)
     container.width = m * size.x
     container.height = m * size.y
-    container.style.width = size.x + 'px'
-    container.style.height = size.y + 'px'
-    container.style.zIndex = '4'
-    container.style.pointerEvents = 'none'
-    this._container!.style.zIndex = '3'
     if (Browser.retina) {
       this._ctxLabel.scale(2, 2)
     }

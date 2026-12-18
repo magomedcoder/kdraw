@@ -63,9 +63,12 @@ export class TouchZoom extends Handler {
 
   _onTouchStart(e: TouchEvent) {
     const map = this._map
-    if (!e.touches || e.touches.length !== 2 || map._animatingZoom || this._zooming) {
+    if (!e.touches || e.touches.length !== 2 || this._zooming) {
       return
     }
+
+    // новый жест доводит идущую pan/zoom-анимацию до конца до замера стартового состояния
+    map._stop()
 
     const p1 = map.mouseEventToContainerPoint(e.touches[0])
     const p2 = map.mouseEventToContainerPoint(e.touches[1])
@@ -81,8 +84,6 @@ export class TouchZoom extends Handler {
 
     this._moved = false
     this._zooming = true
-
-    map._stop()
 
     DomEvent.on(document, 'touchmove', this._onTouchMove, this)
     DomEvent.on(document, 'touchend touchcancel', this._onTouchEnd, this)

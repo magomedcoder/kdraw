@@ -72,10 +72,11 @@ export class ScrollWheelZoom extends Handler {
 
   _performZoom() {
     const map = this._map
-    const zoom = map.getZoom()
+    // во время zoom-анимации шаг колеса считается от её цели; анимация перенацеливается, а не обрывается
+    const zoom = map._getTargetZoom()
     const snap = (this._map.options.zoomSnap as number) || 0
 
-    map._stop() // остановить pan и fly, если идут
+    map._stop(true) // остановить pan и fly, если идут
 
     // отобразить delta сигмоидой в диапазон ≈−4...4
     const d2 = this._delta / ((this._map.options.wheelPxPerZoomLevel as number) * 4)

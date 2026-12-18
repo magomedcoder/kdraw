@@ -1,6 +1,0 @@
-export { Icon, icon } from './icon'
-export { Marker } from './marker-layer'
-export { createMarkerItem } from './marker-item'
-export { CanvasHandle } from './canvas-handle'
-export type { CanvasHandleOptions } from './canvas-handle'
-export type { MarkerItem, MarkerPoint, MarkerData, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, MarkerIconOptions, MarkerImageLookup } from './marker.types'

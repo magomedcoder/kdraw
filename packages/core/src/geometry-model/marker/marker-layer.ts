@@ -2,6 +2,9 @@ import RBush from 'rbush'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
 import { SceneObject } from '../../scene/object'
+import { Point } from '../../kernel/math/point'
+import { blitBuffer, captureBufferAnchor, getWorldCompositor, peekWorldCompositor, } from '../../render/compositor'
+import type { BufferAnchor, CompositorPainter } from '../../render/compositor'
 import type { Viewport as ViewportInstance } from '../../scene/viewport'
 import type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerIconOptions, MarkerXY, } from './marker.types'
 export type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, } from './marker.types'
@@ -78,6 +81,10 @@ export class Marker extends SceneObject {
 
   private _canvas!: HTMLCanvasElement
   private _context!: CanvasRenderingContext2D
+  private _painter: CompositorPainter | null = null
+  private _anchor: BufferAnchor | null = null
+  private _bufferSize = { x: 0, y: 0 }
+  private _visible = true
 
   private _markers: RBushIndex = Object.assign(new RBush<MarkerData>(), { 
     dirty: 0,
@@ -141,11 +148,20 @@ export class Marker extends SceneObject {
   }
 
   public redraw(clear: boolean = true): void {
-    if (clear) {
-      this._context.clearRect(0, 0, this._canvas.width, this._canvas.height)
+    const map = this._map
+    if (map && this._canvas) {
+      // Буфер в container-координатах текущего вида
+      this._anchorBuffer(map)
     }
 
-    const map = this._map
+    if (clear) {
+      this._context.save()
+      this._context.setTransform(1, 0, 0, 1, 0, 0)
+      this._context.clearRect(0, 0, this._canvas.width, this._canvas.height)
+      this._context.restore()
+    }
+    this._requestComposite()
+
     if (!map || !this._xyMarkers) {
       return
     }
@@ -295,7 +311,19 @@ export class Marker extends SceneObject {
       this._initCanvas()
     }
 
-    this.getPane()?.appendChild(this._canvas)
+    const layer = this
+    this._painter = {
+      id: Util.stamp(this),
+      get order() {
+        return map.getPaneOrder(layer.options.pane)
+      },
+      paint: (ctx, frame) => {
+        if (this._visible && this._map) {
+          blitBuffer(ctx, this._map, frame, this._canvas, this._anchor, this._bufferSize)
+        }
+      },
+    }
+    getWorldCompositor(map).registerPainter(this._painter)
 
     this._throttledMouseMove = Util.throttle(this._onMouseMove, 50, this)
 
@@ -312,7 +340,10 @@ export class Marker extends SceneObject {
   }
 
   public onRemove(map: any): void {
-    this.getPane()?.removeChild(this._canvas)
+    if (this._painter) {
+      peekWorldCompositor(map)?.unregisterPainter(this._painter.id)
+      this._painter = null
+    }
 
     map.off('moveend', this._reset, this)
     map.off('zoomend', this._reset, this)
@@ -442,6 +473,18 @@ export class Marker extends SceneObject {
     const iconUrl = icon?.iconUrl
     const shape = marker.options.shape
 
+    if (shape === 'arrow') {
+      this._drawArrow(marker, pointPos)
+      this._drawLabel(marker, pointPos)
+      return
+    }
+
+    if (shape === 'triangle' || shape === 'square' || shape === 'rhombus' || shape === 'target') {
+      this._drawNamedShape(marker, pointPos, shape)
+      this._drawLabel(marker, pointPos)
+      return
+    }
+
     // circle + icon: фон под иконкой; без icon круг рисуется по умолчанию, none - только подпись
     if (shape === 'circle' || (!iconUrl && shape !== 'none')) {
       this._drawCircle(marker, pointPos)
@@ -465,6 +508,7 @@ export class Marker extends SceneObject {
           img.onload = () => {
             this._imageLookup[iconUrl][1] = true
             this._imageLookup[iconUrl][2].forEach(([m, p]) => this._drawImage(m, p))
+            this._requestComposite()
           }
 
           img.onerror = () => {
@@ -478,6 +522,7 @@ export class Marker extends SceneObject {
     }
 
     this._drawLabel(marker, pointPos)
+    this._requestComposite()
   }
 
   private _drawCircle(marker: MarkerItem, pointPos: MarkerPoint): void {
@@ -499,6 +544,124 @@ export class Marker extends SceneObject {
     this._context.lineWidth = weight
     this._context.stroke()
     this._context.restore()
+  }
+
+private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'triangle' | 'square' | 'rhombus' | 'target'): void {
+    const size = this._resolveIconSize(marker)[0] || DEFAULT_HIT
+    const half = size / 2
+    const stroke = marker.options.color || '#0f172a'
+    const defaults: Record<typeof shape, string> = {
+      triangle: '#66AAFA',
+      square: '#FA6666',
+      rhombus: '#48DB3C',
+      target: '#3388ff',
+    }
+    const fill = marker.options.fillColor || defaults[shape]
+    const weight = Number(marker.options.weight) || 1.25
+    const opacity = marker.options.opacity ?? 1
+    const fillOpacity = marker.options.fillOpacity ?? 1
+    const ctx = this._context
+    const { x, y } = pointPos
+
+    ctx.save()
+    ctx.fillStyle = fill
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = weight
+
+    if (shape === 'triangle') {
+      ctx.beginPath()
+      ctx.moveTo(x, y - half)
+      ctx.lineTo(x + half, y + half)
+      ctx.lineTo(x - half, y + half)
+      ctx.closePath()
+      ctx.globalAlpha = fillOpacity
+      ctx.fill()
+      ctx.globalAlpha = opacity
+      ctx.stroke()
+    } else if (shape === 'square') {
+      ctx.beginPath()
+      ctx.rect(x - half, y - half, size, size)
+      ctx.globalAlpha = fillOpacity
+      ctx.fill()
+      ctx.globalAlpha = opacity
+      ctx.stroke()
+    } else if (shape === 'rhombus') {
+      ctx.beginPath()
+      ctx.moveTo(x, y - half)
+      ctx.lineTo(x + half, y)
+      ctx.lineTo(x, y + half)
+      ctx.lineTo(x - half, y)
+      ctx.closePath()
+      ctx.globalAlpha = fillOpacity
+      ctx.fill()
+      ctx.globalAlpha = opacity
+      ctx.stroke()
+    } else {
+      const r = half
+      ctx.globalAlpha = opacity
+      ctx.beginPath()
+      ctx.arc(x, y, r, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, r * 0.55, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.globalAlpha = fillOpacity
+      ctx.beginPath()
+      ctx.arc(x, y, r * 0.18, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.globalAlpha = opacity
+      ctx.beginPath()
+      ctx.moveTo(x - r, y)
+      ctx.lineTo(x - r * 0.65, y)
+      ctx.moveTo(x + r * 0.65, y)
+      ctx.lineTo(x + r, y)
+      ctx.moveTo(x, y - r)
+      ctx.lineTo(x, y - r * 0.65)
+      ctx.moveTo(x, y + r * 0.65)
+      ctx.lineTo(x, y + r)
+      ctx.stroke()
+    }
+
+    ctx.restore()
+  }
+
+  private _drawArrow(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const size = this._resolveIconSize(marker)[0] || DEFAULT_HIT
+    const half = size / 2
+    const dir = marker.options.arrowDirection || 'right'
+    const rotation = dir === 'down' ? Math.PI / 2
+      : dir === 'left' ? Math.PI
+        : dir === 'up' ? -Math.PI / 2
+          : 0
+    const stroke = marker.options.color || '#0f172a'
+    const fill = marker.options.fillColor || '#ffffff'
+    const weight = Number(marker.options.weight) || 1.25
+    const opacity = marker.options.opacity ?? 1
+    const fillOpacity = marker.options.fillOpacity ?? 1
+
+    const ctx = this._context
+    ctx.save()
+    ctx.translate(pointPos.x, pointPos.y)
+    ctx.rotate(rotation)
+    ctx.beginPath()
+    // Локальные координаты: остриё вправо (+x)
+    ctx.moveTo(half, 0)
+    ctx.lineTo(-half * 0.15, -half * 0.72)
+    ctx.lineTo(-half * 0.15, -half * 0.28)
+    ctx.lineTo(-half, -half * 0.28)
+    ctx.lineTo(-half, half * 0.28)
+    ctx.lineTo(-half * 0.15, half * 0.28)
+    ctx.lineTo(-half * 0.15, half * 0.72)
+    ctx.closePath()
+    ctx.globalAlpha = fillOpacity
+    ctx.fillStyle = fill
+    ctx.fill()
+    ctx.globalAlpha = opacity
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = weight
+    ctx.lineJoin = 'round'
+    ctx.stroke()
+    ctx.restore()
   }
 
   private _resolveIconSize(marker: MarkerItem): number[] {
@@ -651,14 +814,35 @@ export class Marker extends SceneObject {
   }
 
   private _reset(): void {
-    const topLeft = this._requireViewport().containerPointToLayerPoint([0, 0])
-    DomUtil.setPosition(this._canvas, topLeft)
-
-    const size = this._requireViewport().getSize()
-    this._canvas.width = size.x
-    this._canvas.height = size.y
-
     this.redraw()
+  }
+
+  /**
+   * Привязать буфер к текущему виду (container 0,0) и подогнать размер под viewport * dpr
+   * @param map 
+   */
+  private _anchorBuffer(map: ViewportInstance): void {
+    const size = map.getSize()
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1
+    const w = Math.max(1, Math.round(size.x))
+    const h = Math.max(1, Math.round(size.y))
+    const pw = Math.round(w * dpr)
+    const ph = Math.round(h * dpr)
+    if (this._canvas.width !== pw || this._canvas.height !== ph) {
+      this._canvas.width = pw
+      this._canvas.height = ph
+    }
+    this._context.setTransform(dpr, 0, 0, dpr, 0, 0)
+    this._bufferSize = { x: w, y: h }
+    this._anchor = map._loaded
+      ? captureBufferAnchor(map, map.containerPointToLayerPoint(new Point(0, 0)))
+      : null
+  }
+
+  private _requestComposite(): void {
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.scheduleRedraw()
+    }
   }
 
   private _hitMarkersAt(x: number, y: number): MarkerData[] {
@@ -754,30 +938,26 @@ export class Marker extends SceneObject {
    * @param visible 
    */
   public setVisible(visible: boolean): void {
-    if (this._canvas) {
-      this._canvas.style.display = visible ? '' : 'none'
-    }
+    this._visible = visible
+    this._requestComposite()
   }
 
   public bringToFront(): void {
-    DomUtil.toFront(this._canvas)
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.bringToFront(this._painter.id)
+    }
   }
 
   public bringToBack(): void {
-    DomUtil.toBack(this._canvas)
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.bringToBack(this._painter.id)
+    }
   }
 
   private _initCanvas(): void {
-    this._canvas = DomUtil.create('canvas', 'kdraw-marker-layer kdraw-layer') as HTMLCanvasElement
-    this._canvas.style.pointerEvents = 'none'
-
-    const size = this._requireViewport().getSize()
-    this._canvas.width = size.x
-    this._canvas.height = size.y
-
+    // Off-DOM буфер; в world canvas блитится через painter
+    this._canvas = DomUtil.create('canvas') as HTMLCanvasElement
     this._context = this._canvas.getContext('2d') as CanvasRenderingContext2D
-
-    const animated = this._requireViewport().options.zoomAnimation
-    DomUtil.create('canvas', `kdraw-zoom-${animated ? 'animated' : 'hide'}`)
+    this._anchorBuffer(this._requireViewport())
   }
 }

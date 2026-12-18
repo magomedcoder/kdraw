@@ -19,8 +19,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
-    "prepack": "npm run build",
-    "test": "node --experimental-strip-types --test src/graph/__tests__/*.test.ts src/surfaces/geo/__tests__/*.test.ts"
+    "test": "node --experimental-strip-types --test 'test/**/*.test.ts'"
   },
   "sideEffects": [
     "*.css",

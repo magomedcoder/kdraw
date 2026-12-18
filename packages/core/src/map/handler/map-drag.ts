@@ -50,6 +50,31 @@ Viewport.mergeOptions({
   maxBoundsViscosity: 0.0
 })
 
+/**
+ * Draggable карты: pointer на container, позиция - pan offset viewport (без DOM-transform).
+ * predrag (viscosity / worldCopyJump) правит _newPos до применения, как раньше для pane.
+ */
+class MapDraggable extends Draggable {
+  declare _viewport: ViewportInstance
+
+  constructor(map: ViewportInstance) {
+    super(map._container, map._container)
+    this._viewport = map
+  }
+
+  _getPos(): Point {
+    return this._viewport._getPanOffset()
+  }
+
+  _setPos(pos: Point): void {
+    this._viewport._setPanOffset(pos)
+  }
+
+  _getScaleNode(): HTMLElement {
+    return this._viewport._container
+  }
+}
+
 export interface DragHandler extends HandlerInstance {
   _map: ViewportInstance
   _draggable?: Draggable
@@ -81,7 +106,7 @@ export class Drag extends Handler {
     if (!this._draggable) {
       const map = this._map
 
-      this._draggable = new Draggable(map._mapPane!, map._container)
+      this._draggable = new MapDraggable(map)
 
       this._draggable.on({
         dragstart: this._onDragStart,
@@ -202,7 +227,7 @@ export class Drag extends Handler {
   }
 
   _onPreDragWrap() {
-    // TODO рефакторинг: возможность менять позицию map pane после zoom
+    // _newPos - pan offset: при выходе за копию мира сдвигаем его на ширину мира
     const worldWidth = this._worldWidth!
     const halfWidth = Math.round(worldWidth / 2)
     const dx = this._initialWorldOffset!

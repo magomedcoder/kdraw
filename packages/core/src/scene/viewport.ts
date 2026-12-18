@@ -9,10 +9,13 @@ import Browser from '../kernel/browser'
 import * as DomEvent from '../kernel/dom/dom-event'
 import * as DomUtil from '../kernel/dom/dom-util'
 import { areEventsDisabled, isClickDisabled, deleteKdrawId, getKdrawId } from '../kernel/dom/kdraw-el'
-import { PosAnimation } from '../kernel/dom/pos-animation'
+import { PosAnimation, type PosTarget } from '../kernel/dom/pos-animation'
 import { canvas } from '../render/canvas'
+import { destroyWorldCompositor, getWorldCompositor, peekWorldCompositor } from '../render/compositor'
+import { paneToLayerOrder } from '../render/layer-order'
 import { Popup } from './popup'
 import { Tooltip } from './tooltip'
+import { zoomAnimEase, zoomAnimFrame } from './view-anim'
 import type { CRS } from '../surfaces/geo/crs/crs'
 import type { SceneObject } from './object'
 import type { Handler } from '../kernel/handler'
@@ -41,11 +44,25 @@ export interface ViewportOptions {
   editable?: boolean
   editOptions?: KdrawEditableOptions
   fadeAnimation?: boolean
-  markerZoomAnimation?: boolean
+  zoomAnimation?: boolean
+  zoomAnimationDuration?: number // Длительность анимированного zoom, с (rAF-таймлайн, без CSS transition)
+  uiPrint?: boolean // false - UI-проход (tips / popup / box-zoom / меню) не попадает в печать
   contextmenu?: boolean
   contextmenuItems?: KdrawContextMenuItem[]
   contextmenuWidth?: number
   contextmenuAnchor?: PointExpression
+}
+
+/**
+ * Таймлайн zoom-анимации: центры в projected px стартового зума
+ */
+type ZoomAnimState = {
+  fromZoom: number
+  from: Point
+  to: Point
+  scale: number
+  start: number
+  duration: number
 }
 
 /**
@@ -70,14 +87,21 @@ export class Viewport extends Evented {
   declare _loaded?: boolean
   declare _zoom: number
   declare _zoomAnimated?: boolean
-  declare _proxy?: HTMLElement
   declare _size?: import('../kernel/math/point').Point
   declare _panAnim?: PosAnimation
+  declare _panAnimTarget?: PosTarget
   declare _flyToFrame?: number
+  declare _zoomAnim?: ZoomAnimState
+  declare _zoomAnimFrame?: number
   declare _locateOptions?: Record<string, unknown>
   declare _locationWatchId?: number
-  declare _mapPane?: HTMLElement
+  /**
+   * Pan offset в CSS px: layerPoint = containerPoint - _panPos.
+   * Единственный источник сдвига вида между _resetView; DOM не двигается.
+   */
+  declare _panPos: Point
   declare _panes: Record<string, HTMLElement>
+  declare _paneOrder: Record<string, number>
   declare _paneRenderers: Record<string, SceneObject | false | undefined>
   declare _pixelOrigin?: import('../kernel/math/point').Point
   declare _lastCenter?: XY | null
@@ -115,6 +139,8 @@ export class Viewport extends Evented {
     this._layers = {}
     this._zoomBoundLayers = {}
     this._sizeChanged = true
+    this._panPos = new Point(0, 0)
+    this._zoomAnimated = !!this.options.zoomAnimation
 
     this._initContainer(id)
     this._initLayout()
@@ -139,14 +165,6 @@ export class Viewport extends Evented {
     this._readyForInitHooks = true
     this.callInitHooks()
 
-    this._zoomAnimated = !!(DomUtil.TRANSITION && this.options.zoomAnimation)
-
-    // один transitionend на proxy = конец zoom-анимации для всех слоёв
-    if (this._zoomAnimated) {
-      this._createAnimProxy()
-      DomEvent.on(this._proxy!, DomUtil.TRANSITION_END, this._catchTransitionEnd, this)
-    }
-
     this._addLayers(this.options.layers)
   }
 
@@ -154,7 +172,8 @@ export class Viewport extends Evented {
     zoom = zoom === undefined ? this._zoom : this._limitZoom(zoom)
     center = this._limitCenter(toXY(center), zoom, this.options.maxBounds)
     options = options || {}
-    this._stop()
+    // идущую zoom-анимацию не обрываем: _tryAnimatedZoom перенацелит её с текущего кадра
+    this._stop(true)
     if (this._loaded && !options.reset && options !== true) {
       if (options.animate !== undefined) {
         options.zoom = Util.extend({ animate: options.animate }, options.zoom)
@@ -165,8 +184,8 @@ export class Viewport extends Evented {
       }
 
       // пробуем анимировать pan или zoom
-      const moved = (this._zoom !== zoom)
-        ? this._tryAnimatedZoom && this._tryAnimatedZoom(center, zoom, options.zoom)
+      const moved = (this._animatingZoom || this._zoom !== zoom)
+        ? this._tryAnimatedZoom(center, zoom, options.zoom)
         : this._tryAnimatedPan(center, options.pan)
 
       if (moved) {
@@ -198,7 +217,7 @@ export class Viewport extends Evented {
    */
   zoomIn(delta?: any, options?: any) {
     delta = delta || this.options.zoomDelta
-    return this.setZoom(this._zoom + delta, options)
+    return this.setZoom(this._getTargetZoom() + delta, options)
   }
 
   /**
@@ -209,7 +228,15 @@ export class Viewport extends Evented {
    */
   zoomOut(delta?: any, options?: any) {
     delta = delta || this.options.zoomDelta
-    return this.setZoom(this._zoom - delta, options)
+    return this.setZoom(this._getTargetZoom() - delta, options)
+  }
+
+  /**
+   * Zoom, к которому идёт вид: цель zoom-анимации или текущий (шаги колеса / клавиш / dblclick)
+   * @returns 
+   */
+  _getTargetZoom(): number {
+    return this._animatingZoom ? this._animateToZoom! : this._zoom
   }
 
   /**
@@ -282,7 +309,7 @@ export class Viewport extends Evented {
    * @returns 
    */
   panTo(center?: any, options?: any) { // XY
-    return this.setView(center, this._zoom, { pan: options })
+    return this.setView(center, this._getTargetZoom(), { pan: options })
   }
 
   /**
@@ -317,11 +344,10 @@ export class Viewport extends Evented {
       this.fire('movestart')
     }
 
-    // анимация pan, если не указано animate: false
+    // анимация pan (rAF по pan offset), если не указано animate: false
     if (options.animate !== false) {
-      DomUtil.addClass(this._mapPane!, 'kdraw-pan-anim')
-      const newPos = this._getMapPanePos().subtract(offset).round()
-      this._panAnim.run(this._mapPane!, newPos, options.duration || 0.25, options.easeLinearity)
+      const newPos = this._getPanOffset().subtract(offset).round()
+      this._panAnim.run(this._getPanAnimTarget(), newPos, options.duration || 0.25, options.easeLinearity)
     } else {
       this._rawPanBy(offset)
       this.fire('move').fire('moveend')
@@ -583,6 +609,7 @@ export class Viewport extends Evented {
    * @returns 
    */
   stop() {
+    this._endZoomAnim()
     this.setZoom(this._limitZoom(this._zoom))
     if (!this.options.zoomSnap) {
       this.fire('viewreset')
@@ -591,7 +618,8 @@ export class Viewport extends Evented {
   }
 
   _resetView(center?: any, zoom?: any, noMoveStart?: any) {
-    DomUtil.setPosition(this._mapPane, new Point(0, 0))
+    this._endZoomAnim()
+    this._panPos = new Point(0, 0)
 
     const loading = !this._loaded
     this._loaded = true
@@ -656,16 +684,24 @@ export class Viewport extends Evented {
     return this.fire('moveend')
   }
 
-  _stop() {
+  /**
+   * Останавливает flyTo и анимированный pan; zoom-анимацию доводит до цели
+   * @param keepZoomAnim не трогать идущую zoom-анимацию (её перенацелит setView)
+   * @returns 
+   */
+  _stop(keepZoomAnim?: boolean) {
     Util.cancelAnimFrame(this._flyToFrame)
     if (this._panAnim) {
       this._panAnim.stop()
+    }
+    if (!keepZoomAnim) {
+      this._endZoomAnim()
     }
     return this
   }
 
   _rawPanBy(offset?: any) {
-    DomUtil.setPosition(this._mapPane, this._getMapPanePos().subtract(offset))
+    this._panPos = this._panPos.subtract(toPoint(offset))
   }
 
   _panInsideMaxBounds() {
@@ -759,58 +795,16 @@ export class Viewport extends Evented {
     return true
   }
 
-  _createAnimProxy() {
-    const proxy = this._proxy = DomUtil.create('div', 'kdraw-proxy kdraw-zoom-animated')
-    this._panes.mapPane.appendChild(proxy)
-
-    this.on('zoomanim', function(this: Viewport, e: any) {
-      const prop = DomUtil.TRANSFORM
-      const transform = this._proxy!.style[prop]
-
-      DomUtil.setTransform(this._proxy!, this.project(e.center, e.zoom), this.getZoomScale(e.zoom, 1))
-
-      // обход: тот же transform -> transitionend не приходит
-      if (transform === this._proxy!.style[prop] && this._animatingZoom) {
-        this._onZoomTransitionEnd()
-      }
-    }, this)
-
-    this.on('load moveend', this._animMoveEnd, this)
-
-    this._on('unload', this._destroyAnimProxy, this)
-  }
-
-  _destroyAnimProxy() {
-    DomUtil.remove(this._proxy!)
-    this.off('load moveend', this._animMoveEnd, this)
-    delete this._proxy
-  }
-
-  _animMoveEnd() {
-    const c = this.getCenter()
-    const z = this.getZoom()
-    DomUtil.setTransform(this._proxy!, this.project(c, z), this.getZoomScale(z, 1))
-  }
-
-  _catchTransitionEnd(e?: any) {
-    if (this._animatingZoom && e.propertyName.indexOf('transform') >= 0) {
-      this._onZoomTransitionEnd()
-    }
-  }
-
   _nothingToAnimate() {
-    return !this._container.getElementsByClassName('kdraw-zoom-animated').length
+    return !this._loaded
   }
 
   _tryAnimatedZoom(center?: any, zoom?: any, options?: any) {
-    if (this._animatingZoom) {
-      return true
-    }
-
     options = options || {}
 
     if (!this._zoomAnimated || options.animate === false || this._nothingToAnimate() ||
       Math.abs(zoom - this._zoom) > (this.options.zoomAnimationThreshold as number)) {
+      this._endZoomAnim()
       return false
     }
 
@@ -819,30 +813,46 @@ export class Viewport extends Evented {
     const offset = this._getCenterOffset(center)._divideBy(1 - 1 / scale)
 
     if (options.animate !== true && !this.getSize().contains(offset)) {
+      this._endZoomAnim()
       return false
     }
 
-    Util.requestAnimFrame(function(this: Viewport) {
-      this._moveStart(true, options.noMoveStart || false)._animateZoom(center, zoom, true)
-    }, this)
+    if (!this._animatingZoom) {
+      this._moveStart(true, options.noMoveStart || false)
+    }
+    this._animateZoom(center, zoom, true)
 
     return true
   }
 
+  /**
+   * Zoom-анимация на rAF: каждый кадр - _move на промежуточные center/zoom ({ zoomAnim: true }),
+   * layers и canvas перерисовываются по move.
+   * Вызов во время анимации перенацеливает её с текущего кадра.
+   * @param center целевой центр
+   * @param zoom целевой zoom
+   * @param startAnim false - только перенацелить уже идущую анимацию
+   * @param noUpdate прокидывается в zoomanim (GridLayer не перестраивает уровни)
+   */
   _animateZoom(center?: any, zoom?: any, startAnim?: any, noUpdate?: any) {
-    if (!this._mapPane) {
+    if (!this._loaded || (!startAnim && !this._animatingZoom)) {
       return
     }
 
-    if (startAnim) {
-      this._animatingZoom = true
-
-      // center/zoom после окончания анимации
-      this._animateToCenter = center
-      this._animateToZoom = zoom
-
-      DomUtil.addClass(this._mapPane, 'kdraw-zoom-anim')
+    const fromZoom = this._zoom
+    this._zoomAnim = {
+      fromZoom,
+      from: this.project(this.getCenter(), fromZoom),
+      to: this.project(center, fromZoom),
+      scale: this.getZoomScale(zoom, fromZoom),
+      start: Date.now(),
+      duration: Math.max(0, Number(this.options.zoomAnimationDuration ?? 0.25)) * 1000,
     }
+
+    this._animatingZoom = true
+    // center/zoom после окончания анимации
+    this._animateToCenter = center
+    this._animateToZoom = zoom
 
     this.fire('zoomanim', {
       center: center,
@@ -851,12 +861,64 @@ export class Viewport extends Evented {
     })
 
     if (!this._tempFireZoomEvent) {
-      this._tempFireZoomEvent = this._zoom !== this._animateToZoom
+      this._tempFireZoomEvent = fromZoom !== zoom
     }
 
+    Util.cancelAnimFrame(this._zoomAnimFrame)
+    this._zoomAnimFrame = Util.requestAnimFrame(this._zoomAnimStep, this)
+  }
+
+  _zoomAnimStep() {
+    const anim = this._zoomAnim
+    if (!this._animatingZoom || !anim) {
+      return
+    }
+
+    const t = anim.duration ? (Date.now() - anim.start) / anim.duration : 1
+    if (t >= 1) {
+      this._endZoomAnim()
+      return
+    }
+
+    this._zoomAnimFrame = Util.requestAnimFrame(this._zoomAnimStep, this)
+    const f = zoomAnimFrame(anim.from, anim.to, anim.scale, zoomAnimEase(t))
+    this._move(
+      this.unproject(new Point(f.x, f.y), anim.fromZoom),
+      this.getScaleZoom(f.scale, anim.fromZoom),
+      { zoomAnim: true }
+    )
+  }
+
+  /**
+   * Доводит zoom-анимацию до цели: финальный _move + zoom/move/zoomend/moveend
+   * @returns 
+   */
+  _endZoomAnim() {
+    if (!this._animatingZoom) {
+      return
+    }
+
+    this._cancelZoomAnim()
     this._move(this._animateToCenter, this._animateToZoom, undefined, true)
 
-    setTimeout(Util.bind(this._onZoomTransitionEnd, this), 250)
+    if (this._tempFireZoomEvent) {
+      this.fire('zoom')
+    }
+    delete this._tempFireZoomEvent
+
+    this.fire('move')
+
+    this._moveEnd(true)
+  }
+
+  /**
+   * Снимает zoom-анимацию без событий (remove)
+   */
+  _cancelZoomAnim() {
+    Util.cancelAnimFrame(this._zoomAnimFrame)
+    this._zoomAnimFrame = undefined
+    delete this._zoomAnim
+    this._animatingZoom = false
   }
 
   /**
@@ -1041,8 +1103,51 @@ export class Viewport extends Evented {
     return this.options.crs!.getProjectedBounds(zoom === undefined ? this.getZoom() : zoom)
   }
 
-  getPane(pane?: any) {
-    return typeof pane === 'string' ? this._panes[pane] : pane
+  /**
+   * DOM-pane по имени - только pane, явно созданный через createPane (app HTML).
+   * tilePane/overlayPane/markerPane - только ключи порядка (getPaneOrder), DOM для них нет:
+   * встроенные слои рисуются в единственный canvas. 
+   * Для z без DOM - setPaneOrder.
+   * @param pane 
+   * @returns HTMLElement pane или undefined, если такого DOM-pane нет
+   */
+  getPane(pane?: string | HTMLElement): HTMLElement | undefined {
+    if (typeof pane !== 'string') {
+      return pane
+    }
+    return this._panes[pane]
+  }
+
+  /**
+   * Логический z pane для world canvas.
+   * Inline style.zIndex pane (app compat) имеет приоритет.
+   * @param name 
+   * @returns 
+   */
+  getPaneOrder(name?: string): number {
+    const key = name || 'overlayPane'
+    const z = parseFloat(this._panes[key]?.style.zIndex ?? '')
+    if (Number.isFinite(z)) {
+      return z
+    }
+    return this._paneOrder[key] ?? paneToLayerOrder(key)
+  }
+
+  /**
+   * Задать логический z pane без DOM (DOM-pane, если уже есть, получает тот же z-index)
+   * @param name 
+   * @param order 
+   * @returns 
+   */
+  setPaneOrder(name: string, order: number) {
+    this._paneOrder[name] = order
+    const pane = this._panes[name]
+    if (pane) {
+      pane.dataset.kdrawOrder = String(order)
+      pane.style.zIndex = String(order)
+    }
+    peekWorldCompositor(this)?.scheduleRedraw()
+    return this
   }
 
   getPanes() {
@@ -1059,29 +1164,50 @@ export class Viewport extends Evented {
 
   _checkIfLoaded() {
     if (!this._loaded) {
-      throw new Error('Set map center and zoom first.')
+      throw new Error('Сначала задайте центр и зум карты.')
     }
   }
 
-  _getMapPanePos() {
-    return DomUtil.getPosition(this._mapPane) || new Point(0, 0)
+  /**
+   * Текущий pan offset (копия)
+   * @returns 
+   */
+  _getPanOffset() {
+    return this._panPos.clone()
+  }
+
+  /**
+   * Выставить pan offset; события move/moveend - на стороне вызывающего
+   * @param pos 
+   */
+  _setPanOffset(pos: PointExpression) {
+    this._panPos = toPoint(pos).clone()
+  }
+
+  _getPanAnimTarget(): PosTarget {
+    if (!this._panAnimTarget) {
+      this._panAnimTarget = {
+        getPos: () => this._getPanOffset(),
+        setPos: (pos) => this._setPanOffset(pos),
+      }
+    }
+    return this._panAnimTarget
   }
 
   _moved() {
-    const pos = this._getMapPanePos()
-    return pos && !pos.equals([0, 0])
+    return !this._panPos.equals([0, 0])
   }
 
   _getTopLeftPoint(center?: any, zoom?: any) {
     const pixelOrigin = center && zoom !== undefined ?
       this._getNewPixelOrigin(center, zoom) :
       this.getPixelOrigin()!
-    return pixelOrigin.subtract(this._getMapPanePos())
+    return pixelOrigin.subtract(this._panPos)
   }
 
   _getNewPixelOrigin(center?: any, zoom?: any) {
     const viewHalf = this.getSize()._divideBy(2)
-    return this.project(center, zoom)._subtract(viewHalf)._add(this._getMapPanePos())._round()
+    return this.project(center, zoom)._subtract(viewHalf)._add(this._panPos)._round()
   }
 
   _getCenterLayerPoint() {
@@ -1142,14 +1268,12 @@ export class Viewport extends Evented {
     return this.options.crs!.distance!(toXY(xy1!), toXY(xy2!))
   }
 
-  containerPointToLayerPoint(point?: any) { 
-    // Point
-    return toPoint(point).subtract(this._getMapPanePos())
+  containerPointToLayerPoint(point?: any) {
+    return toPoint(point).subtract(this._panPos)
   }
 
-  layerPointToContainerPoint(point?: any) { 
-    // Point
-    return toPoint(point).add(this._getMapPanePos())
+  layerPointToContainerPoint(point?: any) {
+    return toPoint(point).add(this._panPos)
   }
 
   containerPointToXY(point?: any) {
@@ -1190,7 +1314,6 @@ export class Viewport extends Evented {
    * @returns 
    */
   mouseEventToXY(e?: any) {
-    // MouseEvent
     return this.layerPointToXY(this.mouseEventToLayerPoint(e))
   }
 
@@ -1246,8 +1369,11 @@ export class Viewport extends Evented {
     this._container.scrollLeft = 0
   }
 
+  /**
+   * Большой pan offset -> перенос в pixelOrigin (_resetView), чтобы layer px не теряли точность
+   */
   _onMoveEnd() {
-    const pos = this._getMapPanePos()
+    const pos = this._panPos
     if (Math.max(Math.abs(pos.x), Math.abs(pos.y)) >= (this.options.transform3DLimit as number)) {
       this._resetView(this.getCenter(), this.getZoom())
     }
@@ -1386,35 +1512,11 @@ export class Viewport extends Evented {
   }
 
   _onPanTransitionStep() {
-    this.fire('move')
+    this.fire('move', { panAnim: true })
   }
 
   _onPanTransitionEnd() {
-    DomUtil.removeClass(this._mapPane!, 'kdraw-pan-anim')
     this.fire('moveend')
-  }
-
-  _onZoomTransitionEnd() {
-    if (!this._animatingZoom) {
-      return
-    }
-
-    if (this._mapPane) {
-      DomUtil.removeClass(this._mapPane, 'kdraw-zoom-anim')
-    }
-
-    this._animatingZoom = false
-
-    this._move(this._animateToCenter, this._animateToZoom, undefined, true)
-
-    if (this._tempFireZoomEvent) {
-      this.fire('zoom')
-    }
-    delete this._tempFireZoomEvent
-
-    this.fire('move')
-
-    this._moveEnd(true)
   }
 
   addHandler(name?: any, HandlerClass?: any) {
@@ -1440,7 +1542,7 @@ export class Viewport extends Evented {
     }
 
     if (this._containerId !== getKdrawId(this._container)) {
-      throw new Error('Map container is being reused by another instance')
+      throw new Error('Контейнер карты уже используется другим экземпляром')
     }
 
     try {
@@ -1455,9 +1557,8 @@ export class Viewport extends Evented {
       this.stopLocate()
     }
 
+    this._cancelZoomAnim()
     this._stop()
-
-    DomUtil.remove(this._mapPane!)
 
     if (this._resizeRequest) {
       Util.cancelAnimFrame(this._resizeRequest)
@@ -1478,9 +1579,11 @@ export class Viewport extends Evented {
       DomUtil.remove(this._panes[i])
     }
 
+    // один canvas: compositor снимает и UI-проход
+    destroyWorldCompositor(this)
+
     this._layers = {}
     this._panes = {}
-    delete this._mapPane
     delete this._renderer
 
     return this
@@ -1490,9 +1593,9 @@ export class Viewport extends Evented {
     const container = this._container = DomUtil.get(id)!
 
     if (!container) {
-      throw new Error('Map container not found.')
+      throw new Error('Контейнер карты не найден.')
     } else if (getKdrawId(container)) {
-      throw new Error('Map container is already initialized.')
+      throw new Error('Контейнер карты уже инициализирован.')
     }
 
     DomEvent.on(container, 'scroll', this._onScroll, this)
@@ -1507,9 +1610,7 @@ export class Viewport extends Evented {
     DomUtil.addClass(
       container, 'kdraw-container' +
       (Browser.touch ? ' kdraw-touch' : '') +
-      (Browser.retina ? ' kdraw-retina' : '') +
-      (Browser.safari ? ' kdraw-safari' : '') +
-      (this._fadeAnimated ? ' kdraw-fade-anim' : '')
+      (Browser.safari ? ' kdraw-safari' : '')
     )
 
     const position = DomUtil.getStyle(container, 'position')
@@ -1519,32 +1620,17 @@ export class Viewport extends Evented {
     }
 
     this._initPanes()
+    // DOM shell: container + один canvas (render/compositor)
+    getWorldCompositor(this)
   }
 
   _initPanes() {
+    // z-order слоёв логический (render/layer-order): tile 200, overlay 400, marker 600.
+    // Весь встроенный контент рисуется в один canvas на container (render/compositor), tooltip/popup/box-zoom/меню - UI-проход того же кадра, всегда поверх world painters.
+    // tilePane/overlayPane/markerPane - только имена порядка, DOM не создаётся.
     this._panes = {}
+    this._paneOrder = {}
     this._paneRenderers = {}
-
-    // pane - DOM-элементы для z-order слоёв; доступ - getPane / getPanes / createPane.
-    // Стандартные pane (только zIndex): @pane mapPane: HTMLElement = auto - корневой pane карты
-
-    this._mapPane = this.createPane('mapPane', this._container)
-    DomUtil.setPosition(this._mapPane, new Point(0, 0))
-
-    // @pane tilePane: HTMLElement = 200 - GridLayer и TileLayer
-    this.createPane('tilePane')
-    // @pane overlayPane: HTMLElement = 400 - векторные Path
-    this.createPane('overlayPane')
-    // @pane markerPane: HTMLElement = 600 - иконки Marker
-    this.createPane('markerPane')
-    // @pane tooltipPane: HTMLElement = 650 - подсказки Tooltip
-    this.createPane('tooltipPane')
-    // @pane popupPane: HTMLElement = 700 - всплывающие Popup
-    this.createPane('popupPane')
-
-    if (!this.options.markerZoomAnimation) {
-      DomUtil.addClass(this._panes.markerPane, 'kdraw-zoom-hide')
-    }
   }
 
   _clearHandlers() {
@@ -1610,12 +1696,27 @@ export class Viewport extends Evented {
     return canvas(options)
   }
 
-  createPane(name?: any, container?: any) {
+  /**
+   * DOM-pane для app HTML: div на container (по умолчанию), z-index = логический order (getPaneOrder)
+   * относительно единственного canvas (z = LAYER_ORDER.tile).
+   * Pane не двигается при pan/zoom:
+   * контент позиционируйте в container-координатах (xyToContainerPoint) и обновляйте на move/zoom.
+   * Только ради z-order pane не создавайте - используйте setPaneOrder:
+   * world-слои в DOM-pane не монтируются и между painters canvas он не встаёт.
+   * @param name 
+   * @param container родитель pane (по умолчанию container карты)
+   * @returns 
+   */
+  createPane(name?: string, container?: HTMLElement) {
     const className = 'kdraw-pane' + (name ? ' kdraw-' + name.replace('Pane', '') + '-pane' : '')
-    const pane = DomUtil.create('div', className, container || this._mapPane)
+    const pane = DomUtil.create('div', className, container || this._container)
 
     if (name) {
       this._panes[name] = pane
+      const order = this._paneOrder[name] ?? paneToLayerOrder(name)
+      this._paneOrder[name] = order
+      pane.dataset.kdrawOrder = String(order)
+      pane.style.zIndex = String(order)
     }
     return pane
   }
@@ -1808,9 +1909,10 @@ Viewport.mergeOptions({
   renderer: undefined,
   zoomAnimation: true,
   zoomAnimationThreshold: 4,
+  zoomAnimationDuration: 0.25,
+  uiPrint: true,
   fadeAnimation: true,
-  markerZoomAnimation: true,
-  transform3DLimit: 8388608, // Лимит CSS translate3d (float32); обычно не трогать
+  transform3DLimit: 8388608, // |pan offset| px, после которого moveend переносит сдвиг в pixelOrigin; 0 - никогда
   zoomSnap: 1, // Кратность зума после fitBounds / pinch (0 = без snap)
   zoomDelta: 1,
   trackResize: true,

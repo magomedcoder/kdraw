@@ -19,7 +19,12 @@ export type { PlaneViewportOptions } from './surfaces/plane/plane-map'
 export { Marker } from './geometry-model/marker/marker-layer'
 export { createMarkerItem } from './geometry-model/marker/marker-item'
 export { Icon, icon } from './geometry-model/marker/icon'
-export type { MarkerItem, MarkerPoint, MarkerData, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, MarkerIconOptions, MarkerImageLookup } from './geometry-model/marker/marker.types'
+import { resolveBuiltinMarkerShape as resolveBuiltinMarkerShapeImpl } from './geometry-model/marker/resolve-shape'
+import type { MarkerNamedShape as MarkerNamedShapeType } from './geometry-model/marker/marker.types'
+export function resolveBuiltinMarkerShape (iconUrl?: string | null): MarkerNamedShapeType | undefined {
+  return resolveBuiltinMarkerShapeImpl(iconUrl)
+}
+export type { MarkerItem, MarkerPoint, MarkerData, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, MarkerIconOptions, MarkerImageLookup, MarkerNamedShape, MarkerArrowDirection } from './geometry-model/marker/marker.types'
 
 export * from './tools'
 

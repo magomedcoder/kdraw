@@ -164,10 +164,6 @@ export class CanvasHandle extends SceneObject {
     return this
   }
 
-  getElement(): HTMLElement | null {
-    return null
-  }
-
   update() {
     if (this._layer && this._item) {
       this._layer.updateMarkerXY(this._item, { x: this._xy.x, y: this._xy.y }, true)

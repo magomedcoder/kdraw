@@ -23,8 +23,16 @@ export interface MarkerLabelStyle {
   maxWidth?: number // Обрезка текста с "..." по ширине, px
 }
 
+export type MarkerArrowDirection = 'left' | 'right' | 'up' | 'down'
+
+/**
+ * Именованные векторные фигуры Marker (без SVG/Image)
+ */
+export type MarkerNamedShape = | 'circle' | 'none' | 'arrow' | 'triangle' | 'square' | 'rhombus' | 'target'
+
 export interface MarkerShapeStyle {
-  shape?: 'circle' | 'none' // none - без фигуры (только иконка и/или подпись); circle вместе с icon рисуется под иконкой
+  shape?: MarkerNamedShape // circle - точка; none - только иконка/подпись; arrow - стрелка; triangle/square/rhombus/target - port/node shapes без SVG
+  arrowDirection?: MarkerArrowDirection // Направление для shape:'arrow' (по умолчанию right)
   radius?: number
   color?: string
   fillColor?: string

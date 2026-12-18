@@ -3,9 +3,9 @@ import { type PointExpression, Point, toPoint } from '../../../kernel/math/point
 import { Bounds } from '../../../kernel/math/bounds'
 import Browser from '../../../kernel/browser'
 import * as Util from '../../../kernel/util'
-import * as DomUtil from '../../../kernel/dom/dom-util'
 import { XYBounds, toXYBounds as xyBounds } from '../xy-bounds'
 import type { XY } from '../xy'
+import { getWorldCompositor, peekWorldCompositor, type CompositorPainter } from '../../../render/compositor'
 
 export interface GridLayerOptions extends SceneObjectOptions {
   tileSize?: number | PointExpression
@@ -20,7 +20,6 @@ export interface GridLayerOptions extends SceneObjectOptions {
   maxNativeZoom?: number | undefined
   minNativeZoom?: number | undefined
   noWrap?: boolean
-  className?: string
   keepBuffer?: number
 }
 
@@ -46,13 +45,13 @@ export interface TileEntry {
   loaded?: number
   active?: boolean
   retain?: boolean
+  fade?: number // Плавное изменение (fade) в диапазоне 0..1 для режима холста (canvas mode)
 }
 
 /**
  * Контейнер тайлов одного зума
  */
 export interface GridLevel {
-  el: HTMLElement
   origin: Point
   zoom: number
 }
@@ -93,7 +92,6 @@ export type GridLayerConstructor = typeof GridLayer
  */
 export class GridLayer extends SceneObject {
   declare options: GridLayerOptions
-  declare _container?: HTMLElement | null
   declare _levels: Record<number, GridLevel>
   declare _tiles: Record<string, TileEntry>
   declare _tileZoom?: number
@@ -106,6 +104,7 @@ export class GridLayer extends SceneObject {
   declare _fadeFrame?: number
   declare _noPrune?: boolean
   declare _onMove?: () => void
+  declare _painter?: CompositorPainter
 
   /**
    * Наследник (например TileLayer) может прервать фоновую загрузку при смене зума
@@ -117,11 +116,79 @@ export class GridLayer extends SceneObject {
     Util.setOptions(this, options)
   }
 
-  onAdd() {
-    this._initContainer()
+  _scheduleTileCanvasRedraw (): void {
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.scheduleRedraw()
+    }
+  }
 
+  _tileToContainerPoint (coords: TileCoords): Point {
+    const [nw] = this._tileCoordsToNwSe(coords)
+    const layerPoint = this._map!.xyToLayerPoint(nw)
+    return this._map!.layerPointToContainerPoint(layerPoint)
+  }
+
+  /**
+   * Painter world canvas: тайлы рисуются прямо в общий ctx (container-координаты)
+   * @param ctx 
+   * @returns 
+   */
+  _paintTiles (ctx: CanvasRenderingContext2D): void {
+    if (!this._map) {
+      return
+    }
+    const map = this._map
+    const opacity = this.options.opacity ?? 1
+    // Сначала удержанные тайлы других зумов/вне диапазона (подложка при zoom), затем текущие
+    const pending: TileEntry[] = []
+    const current: TileEntry[] = []
+    for (const key in this._tiles) {
+      const tile = this._tiles[key]
+      if (!tile.loaded) {
+        continue
+      }
+      const img = tile.el as HTMLImageElement
+      if (!img || typeof img.naturalWidth !== 'number' || !img.complete || img.naturalWidth <= 0) {
+        continue
+      }
+      (tile.current && tile.coords.z === this._tileZoom ? current : pending).push(tile)
+    }
+    pending.sort((a, b) => a.coords.z - b.coords.z)
+
+    for (const tile of pending.concat(current)) {
+      const [nwXY, seXY] = this._tileCoordsToNwSe(tile.coords)
+      const nw = map.layerPointToContainerPoint(map.xyToLayerPoint(nwXY))
+      const se = map.layerPointToContainerPoint(map.xyToLayerPoint(seXY))
+      const w = se.x - nw.x
+      const h = se.y - nw.y
+      if (!(w > 0 && h > 0)) {
+        continue
+      }
+      ctx.globalAlpha = opacity * (tile.fade ?? 1)
+      try {
+        ctx.drawImage(tile.el as HTMLImageElement, nw.x, nw.y, w, h)
+      } catch {}
+    }
+    ctx.globalAlpha = 1
+  }
+
+  onAdd() {
     this._levels = {}
     this._tiles = {}
+
+    const layer = this
+    const map = this._map!
+    this._painter = {
+      id: Util.stamp(this),
+      get order() {
+        return map.getPaneOrder(layer.options.pane)
+      },
+      get subOrder() {
+        return Number(layer.options.zIndex) || 0
+      },
+      paint: (ctx) => this._paintTiles(ctx),
+    }
+    getWorldCompositor(map).registerPainter(this._painter)
 
     this._resetView() // неявный вызов _update()
   }
@@ -132,32 +199,26 @@ export class GridLayer extends SceneObject {
 
   onRemove(map: SceneViewport & ZoomLimitHost) {
     this._removeAllTiles()
-    if (this._container) {
-      DomUtil.remove(this._container)
+    if (this._painter) {
+      peekWorldCompositor(map)?.unregisterPainter(this._painter.id)
+      delete this._painter
     }
     map._removeZoomLimit(this)
-    this._container = null
     this._tileZoom = undefined
   }
 
   bringToFront() {
-    if (this._map && this._container) {
-      DomUtil.toFront(this._container)
+    if (this._map && this._painter) {
       this._setAutoZIndex(Math.max)
     }
     return this
   }
 
   bringToBack() {
-    if (this._map && this._container) {
-      DomUtil.toBack(this._container)
+    if (this._map && this._painter) {
       this._setAutoZIndex(Math.min)
     }
     return this
-  }
-
-  getContainer() {
-    return this._container
   }
 
   setOpacity(opacity: number) {
@@ -215,6 +276,8 @@ export class GridLayer extends SceneObject {
       events.move = this._onMove
     }
 
+    // перерисовку world canvas на move/moveend делает compositor
+
     if (this._zoomAnimated) {
       events.zoomanim = this._animateZoom
     }
@@ -240,23 +303,30 @@ export class GridLayer extends SceneObject {
     return typeof s === 'number' ? new Point(s, s) : toPoint(s)!
   }
 
+  /**
+   * zIndex = subOrder painter внутри логического z pane
+   */
   _updateZIndex() {
-    if (this._container && this.options.zIndex !== undefined && this.options.zIndex !== null) {
-      this._container.style.zIndex = String(this.options.zIndex)
-    }
+    this._scheduleTileCanvasRedraw()
   }
 
   _setAutoZIndex(compare: (...values: number[]) => number) {
-    // слои той же панели: zIndex max+1 или min-1
-    const layers = this.getPane().children
+    // GridLayer того же pane: zIndex max+1 или min-1
+    const map = this._map
+    if (!map) {
+      return
+    }
+    const order = map.getPaneOrder(this.options.pane)
     let edgeZIndex = -compare(-Infinity, Infinity) // max соседей -> -Infinity, min -> Infinity
 
-    for (let i = 0, len = layers.length; i < len; i++) {
-
-      const zIndex = (layers[i] as HTMLElement).style.zIndex
-
-      if (layers[i] !== this._container && zIndex) {
-        edgeZIndex = compare(edgeZIndex, +zIndex)
+    for (const id in map._layers) {
+      const layer = map._layers[id]
+      if (layer === this || !(layer instanceof GridLayer) || map.getPaneOrder(layer.options.pane) !== order) {
+        continue
+      }
+      const zIndex = Number(layer.options.zIndex)
+      if (Number.isFinite(zIndex)) {
+        edgeZIndex = compare(edgeZIndex, zIndex)
       }
     }
 
@@ -264,22 +334,6 @@ export class GridLayer extends SceneObject {
       this.options.zIndex = edgeZIndex + compare(-1, 1)
       this._updateZIndex()
     }
-  }
-
-  _initContainer() {
-    if (this._container) {
-      return
-    }
-
-    const container = DomUtil.create('div', 'kdraw-layer ' + (this.options.className || ''))
-    this._container = container
-    this._updateZIndex()
-
-    if (this.options.opacity !== undefined && this.options.opacity < 1) {
-      this._updateOpacity()
-    }
-
-    this.getPane().appendChild(container)
   }
 
   _updateLevels() {
@@ -292,11 +346,9 @@ export class GridLayer extends SceneObject {
 
     for (const key in this._levels) {
       const z = Number(key)
-      if (this._levels[z].el.children.length || z === zoom) {
-        this._levels[z].el.style.zIndex = String(maxZoom! - Math.abs(zoom - z))
+      if (z === zoom) {
         this._onUpdateLevel(z)
       } else {
-        DomUtil.remove(this._levels[z].el)
         this._removeTilesAtZoom(z)
         this._onRemoveLevel(z)
         delete this._levels[z]
@@ -307,19 +359,12 @@ export class GridLayer extends SceneObject {
     const map = this._map!
 
     if (!level) {
-      const el = DomUtil.create('div', 'kdraw-tile-container kdraw-zoom-animated', this._container)
-      el.style.zIndex = String(maxZoom)
-
       level = this._levels[zoom] = {
-        el,
         origin: map.project(map.unproject(map.getPixelOrigin()), zoom).round(),
         zoom
       }
 
       this._setZoomTransform(level, map.getCenter(), map.getZoom())
-
-      // заставить браузер учесть новый элемент для transition
-      void el.offsetWidth
 
       this._onCreateLevel(level)
     }
@@ -400,7 +445,6 @@ export class GridLayer extends SceneObject {
   _invalidateAll() {
     for (const key in this._levels) {
       const z = Number(key)
-      DomUtil.remove(this._levels[z].el)
       this._onRemoveLevel(z)
       delete this._levels[z]
     }
@@ -460,9 +504,13 @@ export class GridLayer extends SceneObject {
       return
     }
 
-    DomUtil.remove(tile.el)
+    try {
+      (tile.el as HTMLImageElement).src = ''
+    } catch {}
 
     delete this._tiles[key]
+
+    this._scheduleTileCanvasRedraw()
 
     // Срабатывает при удалении тайла (уход с экрана)
     this.fire('tileunload', {
@@ -583,14 +631,9 @@ export class GridLayer extends SceneObject {
         this.fire('loading')
       }
 
-      // DOM-фрагмент для пакетного добавления тайлов
-      const fragment = document.createDocumentFragment()
-
       for (let i = 0; i < queue.length; i++) {
-        this._addTile(queue[i], fragment)
+        this._addTile(queue[i])
       }
-
-      this._level!.el.appendChild(fragment)
     }
   }
 
@@ -663,19 +706,11 @@ export class GridLayer extends SceneObject {
     return toTileCoords(+k[0], +k[1], +k[2])
   }
 
-  _initTile(tile: HTMLElement) {
-    DomUtil.addClass(tile, 'kdraw-tile')
+  _initTile(_tile: HTMLElement) {
 
-    const tileSize = this.getTileSize()
-    tile.style.width = tileSize.x + 'px'
-    tile.style.height = tileSize.y + 'px'
-
-    tile.onselectstart = Util.falseFn
-    tile.onmousemove = Util.falseFn
   }
 
-  _addTile(coords: TileCoords, container: Node) {
-    const tilePos = this._getTilePos(coords)
+  _addTile(coords: TileCoords) {
     const key = this._tileCoordsToKey(coords)
 
     const tile = this.createTile(
@@ -693,16 +728,13 @@ export class GridLayer extends SceneObject {
       Util.requestAnimFrame(() => { this._tileReady(coords, null, tile) })
     }
 
-    DomUtil.setPosition(tile, tilePos)
-
     // сохранить тайл в кэше
     this._tiles[key] = {
       el: tile,
       coords: coords,
-      current: true
+      current: true,
+      fade: 0,
     }
-
-    container.appendChild(tile)
     // Срабатывает при запросе и начале загрузки тайла
     this.fire('tileloadstart', {
       tile: tile,
@@ -728,18 +760,17 @@ export class GridLayer extends SceneObject {
     }
 
     tile.loaded = +new Date()
+    tile.fade = this._map!._fadeAnimated ? 0 : 1
+    tile.active = !this._map!._fadeAnimated
+    this._scheduleTileCanvasRedraw()
     if (this._map!._fadeAnimated) {
-      DomUtil.setOpacity(tile.el, 0)
       Util.cancelAnimFrame(this._fadeFrame)
       this._fadeFrame = Util.requestAnimFrame(this._updateOpacity, this)
     } else {
-      tile.active = true
       this._pruneTiles()
     }
 
     if (!err) {
-      DomUtil.addClass(tile.el, 'kdraw-tile-loaded')
-
       // Тайл загружен
       this.fire('tileload', {
         tile: tile.el,
@@ -795,10 +826,6 @@ export class GridLayer extends SceneObject {
       return
     }
 
-    if (this._container) {
-      DomUtil.setOpacity(this._container, this.options.opacity!)
-    }
-
     const now = +new Date()
     let nextFrame = false
     let willPrune = false
@@ -810,7 +837,7 @@ export class GridLayer extends SceneObject {
       }
 
       const fade = Math.min(1, (now - tile.loaded) / 200)
-      DomUtil.setOpacity(tile.el, fade)
+      tile.fade = fade
       if (fade < 1) {
         nextFrame = true
       } else {
@@ -822,6 +849,8 @@ export class GridLayer extends SceneObject {
         tile.active = true
       }
     }
+
+    this._scheduleTileCanvasRedraw()
 
     if (willPrune && !this._noPrune) {
       this._pruneTiles()
@@ -839,7 +868,11 @@ export class GridLayer extends SceneObject {
    */
   _onOpaqueTile(_tile: TileEntry): void {}
 
-  _resetView(e?: { pinch?: boolean; flyTo?: boolean }) {
+  _resetView(e?: { pinch?: boolean; flyTo?: boolean; zoomAnim?: boolean }) {
+    // кадры zoom-анимации: тайлы цели уже запрошены на zoomanim, canvas перерисует compositor
+    if (e && e.zoomAnim) {
+      return
+    }
     const animating = !!(e && (e.pinch || e.flyTo))
     const map = this._map!
     this._setView(map.getCenter(), map.getZoom(), animating, animating)
@@ -903,12 +936,8 @@ export class GridLayer extends SceneObject {
     }
   }
 
-  _setZoomTransform(level: GridLevel, center: XY, zoom: number) {
-    const map = this._map!
-    const scale = map.getZoomScale(zoom, level.zoom)
-    const translate = level.origin.multiplyBy(scale).subtract(map._getNewPixelOrigin(center, zoom)).round()
-
-    DomUtil.setTransform(level.el, translate, scale)
+  _setZoomTransform(_level: GridLevel, _center: XY, _zoom: number) {
+    this._scheduleTileCanvasRedraw()
   }
 }
 
@@ -945,8 +974,6 @@ export class GridLayer extends SceneObject {
  * 
  * - pane
  * 
- * - className
- * 
  * - keepBuffer
  * -- Лишние ряды тайлов за краем экрана при панорамировании  
  */
@@ -965,7 +992,6 @@ GridLayer.mergeOptions({
     minNativeZoom: undefined,
     noWrap: false,
     pane: 'tilePane',
-    className: '',
-    keepBuffer: 2
+    keepBuffer: 2,
 })
 

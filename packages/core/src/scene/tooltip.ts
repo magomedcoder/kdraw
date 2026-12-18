@@ -1,155 +1,97 @@
-import { DivOverlay, type DivOverlayOptions } from './div-overlay'
-import { Point, toPoint } from '../kernel/math/point'
+import { UiOverlay, type UiOverlayOptions } from './ui-overlay'
+import { toPoint } from '../kernel/math/point'
 import { type SceneObject, type SceneViewport } from './object'
-import * as DomUtil from '../kernel/dom/dom-util'
 import * as Util from '../kernel/util'
+import { getCanvasUi, type CanvasUiDirection } from '../render/canvas-ui'
+import { overlayContentToPlainText } from './overlay-content'
 
-export interface TooltipOptions extends DivOverlayOptions {
+export { overlayContentToPlainText } from './overlay-content'
+
+export interface TooltipOptions extends UiOverlayOptions {
   direction?: 'right' | 'left' | 'top' | 'bottom' | 'center' | 'auto' | string
   permanent?: boolean
   sticky?: boolean
   opacity?: number
 }
 
-export interface Tooltip extends DivOverlay {
+export interface Tooltip extends UiOverlay {
   options: TooltipOptions
 }
 
 export type TooltipConstructor = typeof Tooltip
 
-export class Tooltip extends DivOverlay {
+/**
+ * Tooltip только на CanvasUiLayer (plain text).
+ * HTML/DOM content сводится к тексту
+ */
+export class Tooltip extends UiOverlay {
   declare options: TooltipOptions
+  private _canvasTipId = ''
 
-  onAdd(map: SceneViewport) {
-    super.onAdd(map)
-    this.setOpacity(this.options.opacity!)
-
-    map.fire('tooltipopen', {
-      tooltip: this
-    })
-
+  onAdd (map: SceneViewport) {
+    this._canvasTipId = `tip-${Util.stamp(this)}`
+    this._zoomAnimated = map._zoomAnimated
+    this._syncCanvasTip()
+    map.fire('tooltipopen', { tooltip: this })
     if (this._source) {
       this.addEventParent(this._source)
       this._source.fire('tooltipopen', { tooltip: this }, true)
     }
   }
 
-  onRemove(map: SceneViewport) {
-    super.onRemove(map)
-
+  onRemove (map: SceneViewport) {
+    getCanvasUi(map).clearTip(this._canvasTipId)
     map.fire('tooltipclose', { tooltip: this })
-
     if (this._source) {
       this.removeEventParent(this._source)
       this._source.fire('tooltipclose', { tooltip: this }, true)
     }
   }
 
-  getEvents() {
-    const events = super.getEvents()
-
-    if (!this.options.permanent) {
-      events.preclick = this.close
-    }
-
-    return events
-  }
-
-  _initLayout() {
-    const prefix = 'kdraw-tooltip'
-    const className = prefix + ' ' + (this.options.className || '') + ' kdraw-zoom-' + (this._zoomAnimated ? 'animated' : 'hide')
-
-    this._contentNode = this._container = DomUtil.create('div', className)
-
-    this._container!.setAttribute('role', 'tooltip')
-    this._container!.setAttribute('id', 'kdraw-tooltip-' + Util.stamp(this))
-  }
-
-  _updateLayout() {
-
-  }
-
-  _adjustPan() {
-
-  }
-
-  _setPosition(pos: import('../kernel/math/point').Point) {
-    let subX, subY
-    const map = this._map!
-    const container = this._container!
-    const centerPoint = map.xyToContainerPoint(map.getCenter())
-    const tooltipPoint = map.layerPointToContainerPoint(pos)
-    let { direction } = this.options
-    const tooltipWidth = container.offsetWidth
-    const tooltipHeight = container.offsetHeight
-    const offset = toPoint(this.options.offset!)
-    const anchor = this._getAnchor()
-
-    if (direction === 'top') {
-      subX = tooltipWidth / 2
-      subY = tooltipHeight
-    } else if (direction === 'bottom') {
-      subX = tooltipWidth / 2
-      subY = 0
-    } else if (direction === 'center') {
-      subX = tooltipWidth / 2
-      subY = tooltipHeight / 2
-    } else if (direction === 'right') {
-      subX = 0
-      subY = tooltipHeight / 2
-    } else if (direction === 'left') {
-      subX = tooltipWidth
-      subY = tooltipHeight / 2
-    } else if (tooltipPoint.x < centerPoint.x) {
-      direction = 'right'
-      subX = 0
-      subY = tooltipHeight / 2
-    } else {
-      direction = 'left'
-      subX = tooltipWidth + (offset.x + anchor.x) * 2
-      subY = tooltipHeight / 2
-    }
-
-    pos = pos.subtract(new Point(subX, subY, true)).add(offset).add(anchor)
-
-    DomUtil.removeClass(container, 'kdraw-tooltip-right')
-    DomUtil.removeClass(container, 'kdraw-tooltip-left')
-    DomUtil.removeClass(container, 'kdraw-tooltip-top')
-    DomUtil.removeClass(container, 'kdraw-tooltip-bottom')
-    DomUtil.addClass(container, 'kdraw-tooltip-' + direction)
-    DomUtil.setPosition(container, pos)
-  }
-
-  _updatePosition() {
-    if (this._map) {
-      const pos = this._map.xyToLayerPoint(this._xy)
-      this._setPosition(pos)
-    }
-  }
-
-  setOpacity(opacity: number) {
-    this.options.opacity = opacity
-
-    if (this._container) {
-      DomUtil.setOpacity(this._container, opacity)
-    }
+  update () {
+    if (this._map) this._syncCanvasTip()
     return this
   }
 
-  _animateZoom(e: any) {
-    if (this._map) {
-      const pos = this._map._xyToNewLayerPoint(this._xy, e.zoom, e.center)
-      this._setPosition(pos)
-    }
+  setOpacity (opacity: number) {
+    this.options.opacity = opacity
+    this.update()
+    return this
   }
 
-  _getAnchor() {
+  getEvents () {
+    const events: Record<string, Function> = {
+      zoom: this._syncCanvasTip,
+      viewreset: this._syncCanvasTip,
+      move: this._syncCanvasTip,
+    }
+    if (!this.options.permanent) {
+      events.preclick = this.close
+    }
+    return events
+  }
+
+  _getAnchor () {
     return toPoint(this._source && this._source._getTooltipAnchor && !this.options.sticky ? this._source._getTooltipAnchor() : [0, 0])
+  }
+
+  private _syncCanvasTip = () => {
+    if (!this._map) return
+    const offset = toPoint(this.options.offset || [0, 0])
+    const anchor = this._getAnchor()
+    getCanvasUi(this._map).setTip({
+      id: this._canvasTipId || (this._canvasTipId = `tip-${Util.stamp(this)}`),
+      xy: this._xy,
+      text: overlayContentToPlainText(this._content, this._source),
+      direction: (this.options.direction || 'auto') as CanvasUiDirection,
+      offset: [offset.x + anchor.x, offset.y + anchor.y],
+      opacity: this.options.opacity ?? 0.9,
+      kind: 'tooltip',
+    })
   }
 }
 
 Tooltip.mergeOptions({
-  pane: 'tooltipPane',
   offset: [0, 0],
   direction: 'auto',
   permanent: false,
@@ -157,10 +99,10 @@ Tooltip.mergeOptions({
   opacity: 0.9
 })
 
-export function tooltip(options?: TooltipOptions | any, source?: SceneObject): Tooltip
+export function tooltip (options?: TooltipOptions | any, source?: SceneObject): Tooltip
 
-export function tooltip(xy: any, options?: TooltipOptions): Tooltip
+export function tooltip (xy: any, options?: TooltipOptions): Tooltip
 
-export function tooltip(options?: any, source?: any): Tooltip {
+export function tooltip (options?: any, source?: any): Tooltip {
   return new Tooltip(options, source)
 }

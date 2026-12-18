@@ -4,7 +4,7 @@ import Browser from '../browser'
 import { addPointerListener, removePointerListener } from './dom-event-pointer'
 import { addDoubleTapListener, removeDoubleTapListener } from './dom-event-double-tap'
 import { getScale } from './dom-util'
-import { deleteKdrawEvents, setClickDisabled } from './kdraw-el'
+import { deleteKdrawEvents } from './kdraw-el'
 
 export type DomEventHandler = ((e: any) => unknown) & { _kdraw_id?: number }
 export type DomEventMap = Record<string, DomEventHandler>
@@ -156,17 +156,6 @@ export function stopPropagation(e: any): typeof DomEventNamespace {
   return DomEventNamespace
 }
 
-export function disableScrollPropagation(el: DomEventTarget): typeof DomEventNamespace {
-  addOne(el, 'wheel', stopPropagation as DomEventHandler)
-  return DomEventNamespace
-}
-
-export function disableClickPropagation(el: DomEventTarget): typeof DomEventNamespace {
-  on(el, 'mousedown touchstart dblclick contextmenu', stopPropagation as DomEventHandler)
-  setClickDisabled(el as HTMLElement, true)
-  return DomEventNamespace
-}
-
 export function preventDefault(e: any): typeof DomEventNamespace {
   const oe = e?.originalEvent
   if (oe && typeof oe.preventDefault === 'function') {
@@ -242,8 +231,6 @@ const DomEventNamespace = {
   on,
   off,
   stopPropagation,
-  disableScrollPropagation,
-  disableClickPropagation,
   preventDefault,
   stop,
   getPropagationPath,

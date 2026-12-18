@@ -1,12 +1,11 @@
 import { Renderer, type RendererOptions } from './renderer'
 import type { Path } from '../geometry-model/path'
-import * as DomUtil from '../kernel/dom/dom-util'
-import * as DomEvent from '../kernel/dom/dom-event'
-import { setEventsDisabled } from '../kernel/dom/kdraw-el'
 import Browser from '../kernel/browser'
 import * as Util from '../kernel/util'
 import { Bounds } from '../kernel/math/bounds'
-import type { Point } from '../kernel/math/point'
+import { Point } from '../kernel/math/point'
+import { blitBuffer, captureBufferAnchor, getWorldCompositor, peekWorldCompositor } from './compositor'
+import type { BufferAnchor, CompositorFrame, CompositorPainter, DirtyBounds, } from './compositor'
 
 export interface CanvasOptions extends RendererOptions {
   tolerance?: number
@@ -54,8 +53,8 @@ export type CanvasDrawOrder = {
 export type CanvasConstructor = typeof Canvas
 
 /**
- * Рендерер Path на <canvas>.
- * Рисование и hit-test - методы класса.
+ * Рендерер Path на off-DOM <canvas>-буфере; буфер блитится в world canvas (render/compositor).
+ * Рисование и hit-test - методы класса; DOM-события приходят от compositor.
  */
 export class Canvas extends Renderer {
   declare options: CanvasOptions
@@ -68,6 +67,9 @@ export class Canvas extends Renderer {
   declare _drawFirst?: CanvasDrawOrder | null
   declare _hoveredLayer?: CanvasPathLayer | null
   declare _mouseHoverThrottled?: boolean
+  declare _anchor?: BufferAnchor | null
+  declare _painter?: CompositorPainter
+  declare _lastHit?: CanvasPathLayer
 
   constructor(options?: CanvasOptions) {
     super({ 
@@ -95,21 +97,138 @@ export class Canvas extends Renderer {
 
   _initContainer() {
     const container = this._container = document.createElement('canvas')
-
-    DomEvent.on(container, 'mousemove', this._onMouseMove, this)
-    DomEvent.on(container, 'click dblclick mousedown mouseup contextmenu', this._onClick, this)
-    DomEvent.on(container, 'mouseout', this._handleMouseOut, this)
-    setEventsDisabled(container, true)
-
     this._ctx = container.getContext('2d')!
   }
 
   _destroyContainer() {
     Util.cancelAnimFrame(this._redrawRequest)
     delete (this as { _ctx?: CanvasRenderingContext2D })._ctx
-    DomUtil.remove(this._container!)
-    DomEvent.off(this._container!)
     delete this._container
+    this._anchor = null
+  }
+
+  _attachToWorld() {
+    const renderer = this
+    const map = this._map!
+    this._painter = {
+      id: Util.stamp(this),
+      get order() {
+        return map.getPaneOrder(renderer.options.pane)
+      },
+      get subOrder() {
+        return renderer._worldSubOrder()
+      },
+      paint: (ctx, frame) => this._paintWorld(ctx, frame),
+      hitTest: (e) => this._hitTestEvent(e),
+      handleEvent: (e) => this._handleWorldEvent(e),
+      mouseOut: (e) => this._handleMouseOut(e),
+    }
+    getWorldCompositor(map).registerPainter(this._painter)
+  }
+
+  _detachFromWorld() {
+    if (this._painter) {
+      peekWorldCompositor(this._map)?.unregisterPainter(this._painter.id)
+    }
+    delete this._painter
+    this._hoveredLayer = null
+    this._lastHit = undefined
+  }
+
+  _requestComposite(dirty?: Bounds | null) {
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.invalidate(dirty ? this._layerBoundsToContainer(dirty) : null)
+    }
+  }
+
+  /**
+   * Буфер меняется только внутри _redrawBounds (LabelText рисует подписи без клипа - false)
+   * @returns 
+   */
+  _partialComposite(): boolean {
+    return true
+  }
+
+  /**
+   * Layer px буфера -> container CSS px world canvas; null - нельзя сопоставить, нужен полный кадр
+   * @param bounds 
+   * @returns 
+   */
+  _layerBoundsToContainer(bounds: Bounds): DirtyBounds | null {
+    const map = this._map
+    const anchor = this._anchor
+    const b = this._bounds
+    if (!map || !anchor || !b || !bounds.min || !bounds.max || anchor.zoom !== map.getZoom()) {
+      return null
+    }
+    const origin = map.getPixelOrigin()!
+    const topLeft = map.containerPointToLayerPoint(new Point(0, 0))
+    const dx = anchor.pixel.x - origin.x - topLeft.x - b.min!.x
+    const dy = anchor.pixel.y - origin.y - topLeft.y - b.min!.y
+    return {
+      minX: bounds.min.x + dx,
+      minY: bounds.min.y + dy,
+      maxX: bounds.max.x + dx,
+      maxY: bounds.max.y + dy,
+    }
+  }
+
+  /**
+   * Порядок внутри pane: Canvas 0 - под ImageOverlay (zIndex 1), LabelText 3 - над ним
+   * @returns 
+   */
+  _worldSubOrder(): number {
+    return 0
+  }
+
+  /**
+   * Off-DOM буферы рендерера (LabelText добавляет слой подписей) - одинаковые bounds
+   * @returns 
+   */
+  _worldBuffers(): HTMLCanvasElement[] {
+    return this._container ? [this._container as HTMLCanvasElement] : []
+  }
+
+  _paintWorld(ctx: CanvasRenderingContext2D, frame: CompositorFrame) {
+    if (!this._map || !this._bounds || !this._anchor) {
+      return
+    }
+    const size = this._bounds.getSize()
+    for (const buffer of this._worldBuffers()) {
+      blitBuffer(ctx, this._map, frame, buffer, this._anchor, size)
+    }
+  }
+
+  /**
+   * Верхний интерактивный path под layer point
+   * @param point 
+   * @returns 
+   */
+  _hitLayer(point: Point): CanvasPathLayer | undefined {
+    let hit: CanvasPathLayer | undefined
+    for (let order = this._drawFirst; order; order = order.next) {
+      const layer = order.layer
+      if (layer.options.interactive && layer._containsPoint?.(point)) {
+        hit = layer
+      }
+    }
+    return hit
+  }
+
+  _hitTestEvent(e: MouseEvent): boolean {
+    if (!this._map) {
+      return false
+    }
+    this._lastHit = this._hitLayer(this._map.mouseEventToLayerPoint(e))
+    return !!this._lastHit
+  }
+
+  _handleWorldEvent(e: MouseEvent) {
+    if (e.type === 'mousemove') {
+      this._applyHover(e, this._lastHit)
+    } else {
+      this._onClick(e)
+    }
   }
 
   _updatePaths() {
@@ -137,7 +256,7 @@ export class Canvas extends Renderer {
     const size = b.getSize()
     const m = Browser.retina ? 2 : 1
 
-    DomUtil.setPosition(container, b.min!)
+    this._anchor = captureBufferAnchor(this._map!, b.min!)
 
     container.width = m * size.x
     container.height = m * size.y
@@ -260,7 +379,9 @@ export class Canvas extends Renderer {
 
     this._clear()
     this._draw()
+    const dirty = this._partialComposite() ? this._redrawBounds : null
     this._redrawBounds = null
+    this._requestComposite(dirty)
   }
 
   _clear() {
@@ -407,10 +528,16 @@ export class Canvas extends Renderer {
     this._handleMouseHover(e, point)
   }
 
+  _setHoverCursor(interactive: boolean) {
+    if (this._map && this._painter) {
+      peekWorldCompositor(this._map)?.setCursor(this._painter.id, interactive)
+    }
+  }
+
   _handleMouseOut(e: MouseEvent) {
     const layer = this._hoveredLayer
     if (layer) {
-      DomUtil.removeClass(this._container!, 'kdraw-interactive')
+      this._setHoverCursor(false)
       this._fireEvent([layer], e, 'mouseout')
       this._hoveredLayer = null
       this._mouseHoverThrottled = false
@@ -422,31 +549,31 @@ export class Canvas extends Renderer {
       return
     }
 
-    let candidateHoveredLayer: CanvasPathLayer | undefined
+    this._applyHover(e, this._hitLayer(point))
 
-    for (let order = this._drawFirst; order; order = order.next) {
-      const layer = order.layer
-      if (layer.options.interactive && layer._containsPoint?.(point)) {
-        candidateHoveredLayer = layer
-      }
-    }
+    this._mouseHoverThrottled = true
+    setTimeout(Util.bind(() => {
+      this._mouseHoverThrottled = false
+    }, this), 32)
+  }
 
+  /**
+   * Hover по уже найденному кандидату (compositor сам троттлит mousemove)
+   * @param e 
+   * @param candidateHoveredLayer 
+   */
+  _applyHover(e: MouseEvent, candidateHoveredLayer: CanvasPathLayer | undefined) {
     if (candidateHoveredLayer !== this._hoveredLayer) {
       this._handleMouseOut(e)
 
       if (candidateHoveredLayer) {
-        DomUtil.addClass(this._container!, 'kdraw-interactive')
+        this._setHoverCursor(true)
         this._fireEvent([candidateHoveredLayer], e, 'mouseover')
         this._hoveredLayer = candidateHoveredLayer
       }
     }
 
     this._fireEvent(this._hoveredLayer ? [this._hoveredLayer] : false, e)
-
-    this._mouseHoverThrottled = true
-    setTimeout(Util.bind(() => {
-      this._mouseHoverThrottled = false
-    }, this), 32)
   }
 
   _fireEvent(layers: CanvasPathLayer[] | false, e: MouseEvent, type?: string) {

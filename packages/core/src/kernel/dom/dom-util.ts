@@ -6,14 +6,7 @@ import { getKdrawPos, setKdrawPos } from './kdraw-el'
 
 export type DomElement = HTMLElement & {
   _kdraw_pos?: Point
-  className: any
 }
-
-export const TRANSFORM = 'transform'
-
-export const TRANSITION = 'transition'
-
-export const TRANSITION_END = 'transitionend'
 
 /**
  * Элемент по DOM id или сам элемент, если передан напрямую
@@ -67,46 +60,6 @@ export function remove(el: Element): void {
 }
 
 /**
- * Удаляет всех дочерних элементов el
- * @param el 
- */
-export function empty(el: Element): void {
-  el.replaceChildren()
-}
-
-/**
- * Делает el последним ребёнком родителя - рисуется поверх остальных
- * @param el 
- */
-export function toFront(el: Element): void {
-  const parent = el.parentNode
-  if (parent && parent.lastChild !== el) {
-    parent.appendChild(el)
-  }
-}
-
-/**
- * Делает el первым ребёнком родителя - рисуется под остальными
- * @param el 
- */
-export function toBack(el: Element): void {
-  const parent = el.parentNode
-  if (parent && parent.firstChild !== el) {
-    parent.insertBefore(el, parent.firstChild)
-  }
-}
-
-/**
- * true, если атрибут class содержит name
- * @param el 
- * @param name 
- * @returns 
- */
-export function hasClass(el: Element, name: string): boolean {
-  return el.classList.contains(name)
-}
-
-/**
  * Добавляет name в class элемента
  * @param el 
  * @param name 
@@ -127,41 +80,8 @@ export function removeClass(el: Element, name: string): void {
 }
 
 /**
- * Задаёт class элемента
- * @param el 
- * @param name 
- */
-export function setClass(el: DomElement, name: string): void {
-  if (el.className.baseVal === undefined) {
-    el.className = name
-  } else {
-    el.className.baseVal = name // для SVG-элемента
-  }
-}
-
-/**
- * Возвращает class элемента
- * @param el 
- * @returns 
- */
-export function getClass(el: DomElement): string {
-  return el.className.baseVal === undefined ? el.className : el.className.baseVal
-}
-
-/**
- * Прозрачность элемента; opacity от 0 до 1
- * @param el 
- * @param value 
- */
-export function setOpacity(el: HTMLElement, value: number | string): void {
-  el.style.opacity = String(value)
-}
-
-/**
- * Сбрасывает 3D CSS transform: сдвиг на offset пикселей и опционально масштаб scale
- * @param el 
- * @param offset 
- * @param scale 
+ * CSS translate3d (опционально со scale).
+ * Используется Draggable / PosAnimation (не pan/zoom сцены).
  */
 export function setTransform(el: HTMLElement, offset?: PointExpression | null, scale?: number): void {
   const pos = offset ? (offset instanceof Point ? offset : toPoint(offset)!) : new Point(0, 0)
@@ -170,10 +90,7 @@ export function setTransform(el: HTMLElement, offset?: PointExpression | null, s
 }
 
 /**
- * Позиция el по position через CSS translate (внутренне Kdraw так размещает слои)
- * @param el 
- * @param point 
- * @returns 
+ * Позиция el через CSS translate (Draggable / PosAnimation).
  */
 export function setPosition(el: DomElement | null | undefined, point: Point): void {
   if (!el) {

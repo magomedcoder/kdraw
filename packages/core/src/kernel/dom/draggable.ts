@@ -28,7 +28,6 @@ export class Draggable extends Evented {
   _enabled = false
   _moved?: boolean
   _moving?: boolean
-  _lastTarget?: HTMLElement | null
   _newPos?: Point
   _startPos?: Point
   _startPoint?: Point
@@ -77,16 +76,36 @@ export class Draggable extends Evented {
     this._handleDown(e)
   }
 
-  /** Логика pointerdown/mousedown; переопределяемые подклассы зовут это после своих проверок. */
+  /**
+   * Позиция элемента на старте drag; подкласс может хранить её вне DOM
+   * @returns 
+   */
+  _getPos(): Point {
+    return DomUtil.getPosition(this._element)
+  }
+
+  _setPos(pos: Point): void {
+    DomUtil.setPosition(this._element, pos)
+  }
+
+  /**
+   * Узел, чей CSS-масштаб делит экранное смещение указателя
+   * @returns 
+   */
+  _getScaleNode(): HTMLElement {
+    return DomUtil.getSizedParentNode(this._element)
+  }
+
+  /**
+   * Логика pointerdown/mousedown; переопределяемые подклассы зовут это после своих проверок
+   * @param e 
+   * @returns 
+   */
   _handleDown(e: MouseEvent & TouchEvent): void {
     if (!this._enabled) {
       return
     }
     this._moved = false
-
-    if (DomUtil.hasClass(this._element, 'kdraw-zoom-anim')) {
-      return
-    }
 
     if (e.touches && e.touches.length !== 1) {
       if (Draggable._dragging === this) {
@@ -114,11 +133,10 @@ export class Draggable extends Evented {
     this.fire('down')
 
     const first = e.touches ? e.touches[0] : e
-    const sizedParent = DomUtil.getSizedParentNode(this._element)
 
     this._startPoint = new Point(first.clientX, first.clientY)
-    this._startPos = DomUtil.getPosition(this._element)
-    this._parentScale = DomUtil.getScale(sizedParent)
+    this._startPos = this._getPos()
+    this._parentScale = DomUtil.getScale(this._getScaleNode())
 
     const mouseevent = e.type === 'mousedown'
     DomEvent.on(document, mouseevent ? 'mousemove' : 'touchmove', this._onMove, this)
@@ -155,8 +173,6 @@ export class Draggable extends Evented {
       this.fire('dragstart')
       this._moved = true
       DomUtil.addClass(document.body, 'kdraw-dragging')
-      this._lastTarget = e.target as HTMLElement
-      DomUtil.addClass(this._lastTarget, 'kdraw-drag-target')
     }
 
     this._newPos = this._startPos!.add(offset)
@@ -168,7 +184,7 @@ export class Draggable extends Evented {
   _updatePosition(): void {
     const e = { originalEvent: this._lastEvent }
     this.fire('predrag', e)
-    DomUtil.setPosition(this._element, this._newPos!)
+    this._setPos(this._newPos!)
     this.fire('drag', e)
   }
 
@@ -181,11 +197,6 @@ export class Draggable extends Evented {
 
   finishDrag(noInertia?: boolean): void {
     DomUtil.removeClass(document.body, 'kdraw-dragging')
-
-    if (this._lastTarget) {
-      DomUtil.removeClass(this._lastTarget, 'kdraw-drag-target')
-      this._lastTarget = null
-    }
 
     DomEvent.off(document, 'mousemove touchmove', this._onMove, this)
     DomEvent.off(document, 'mouseup touchend touchcancel', this._onUp, this)

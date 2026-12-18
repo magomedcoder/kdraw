@@ -1,6 +1,5 @@
 import { SceneObject, type SceneObjectOptions } from '../scene/object'
 import type { Path } from '../geometry-model/path'
-import * as DomUtil from '../kernel/dom/dom-util'
 import * as Util from '../kernel/util'
 import { Bounds } from '../kernel/math/bounds'
 
@@ -47,19 +46,24 @@ export class Renderer extends SceneObject {
   onAdd() {
     if (!this._container) {
       this._initContainer!()
-
-      DomUtil.addClass(this._container!, 'kdraw-zoom-animated')
     }
 
-    this.getPane().appendChild(this._container!)
+    this._attachToWorld()
     this._update()
     this.on('update', this._updatePaths, this)
   }
 
   onRemove() {
     this.off('update', this._updatePaths, this)
+    this._detachFromWorld()
     this._destroyContainer!()
   }
+
+  /**
+   * Контейнер рендерера не монтируется в DOM: подкласс регистрирует painter в world compositor
+   */
+  _attachToWorld(): void {}
+  _detachFromWorld(): void {}
 
   getEvents() {
     const events: Record<string, Function> = {
@@ -82,14 +86,16 @@ export class Renderer extends SceneObject {
     this._updateTransform(this._map!.getCenter(), this._map!.getZoom())
   }
 
-  _updateTransform(center: import('../surfaces/geo/xy').XY, zoom: number) {
-    const scale = this._map!.getZoomScale(zoom, this._zoom)
-    const viewHalf = this._map!.getSize().multiplyBy(0.5 + this.options.padding!)
-    const currentCenterPoint = this._map!.project(this._center, zoom)
-    const topLeftOffset = viewHalf.multiplyBy(-scale).add(currentCenterPoint).subtract(this._map!._getNewPixelOrigin(center, zoom))
-
-    DomUtil.setTransform(this._container!, topLeftOffset, scale)
+  /**
+   * Буфер рендерера off-DOM: смещение/масштаб при pan/zoom считает world compositor по anchor буфера, здесь только запрос перерисовки
+   * @param _center 
+   * @param _zoom 
+   */
+  _updateTransform(_center: import('../surfaces/geo/xy').XY, _zoom: number) {
+    this._requestComposite()
   }
+
+  _requestComposite(): void {}
 
   _reset() {
     this._update()

@@ -1,7 +1,7 @@
 export interface BrowserFlags {
   pointer: boolean // Поддержка Pointer Events
   touch: boolean // Доступны touch- или pointer-события
-  touchNative: boolean // Touch Events / maxTouchPoints
+  touchNative: boolean // нативные Touch Events / maxTouchPoints
   retina: boolean // Экраны с высокой плотностью / масштабирование
   mobile: boolean
   safari: boolean // CSS / tap-hold

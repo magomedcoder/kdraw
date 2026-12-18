@@ -135,6 +135,8 @@ const kd = kdraw.viewport(document.getElementById('map')!, {
   maxZoom: 18,
   editable: true,
   contextmenu: true,
+  // zoomAnimationDuration: 0.25,
+  // uiPrint: false, // не рисовать UI-проход при печати
 })
 
 // Схема
@@ -201,8 +203,10 @@ kd.getSize() // Point
 kd.getPixelBounds()
 kd.getPixelOrigin()
 kd.getPixelWorldBounds()
-kd.getPane('overlayPane')
+kd.getPane('myPane') // только DOM-pane из createPane; overlayPane и др
 kd.getPanes()
+kd.getPaneOrder('overlayPane') // 400 - логический z
+kd.setPaneOrder('myPane', 450) // z без DOM
 kd.getZoomScale(15)
 kd.getScaleZoom(2)
 ```
@@ -234,7 +238,7 @@ kd.removeLayer(layer)
 kd.hasLayer(layer)
 kd.eachLayer((layer) => {})
 kd.getRenderer(pathLayer)
-kd.createPane('myPane')
+kd.createPane('myPane') // app HTML на container, z-index = getPaneOrder; позиции - container px
 ```
 
 ### Popup / tooltip на карте
@@ -265,7 +269,7 @@ layer.addTo(kd)
 layer.remove()
 layer.removeFrom(kd)
 
-layer.bindPopup('HTML или DOM', { maxWidth: 300 })
+layer.bindPopup('текст', { maxWidth: 300 })
 layer.unbindPopup()
 layer.openPopup()
 layer.openPopup([37.61, 55.75])
@@ -315,8 +319,6 @@ const popup = kdraw.popup({
 popup.openOn(kd)
 popup.close()
 popup.getXY()
-popup.bringToFront()
-popup.bringToBack()
 
 const tip = kdraw.tooltip({ 
   direction: 'top'
@@ -349,7 +351,6 @@ path.setStyle({
 path.redraw()
 path.bringToFront()
 path.bringToBack()
-path.getElement() // у Canvas path обычно undefined
 path.eachXY((xy) => console.log(xy.x, xy.y))
 ```
 
@@ -494,6 +495,7 @@ const pin = kdraw.createMarkerItem({
       iconSize: [24, 24]
     }
   },
+  shape: 'none',
   label: 'A',
   labelStyle: {
     color: '#111',
@@ -503,7 +505,6 @@ const pin = kdraw.createMarkerItem({
 })
 layer.addMarker(pin)
 
-// Ручка без картинки
 layer.addMarker(kdraw.createMarkerItem({
   xy: {
     x: 37.62,
@@ -514,6 +515,16 @@ layer.addMarker(kdraw.createMarkerItem({
   color: '#3388ff',
   fillColor: '#fff',
   draggable: true
+}))
+
+layer.addMarker(kdraw.createMarkerItem({
+  xy: {
+    x: 37.625,
+    y: 55.755
+  },
+  shape: 'arrow',
+  arrowDirection: 'right',
+  hitSize: [16, 16]
 }))
 ```
 
@@ -790,7 +801,6 @@ const kd = kdraw.viewport(el, {
   ],
 })
 
-// показать в точке контейнера / скрыть
 kd.contextmenu?.showAt(containerPoint)
 kd.contextmenu?.hide()
 ```
@@ -931,8 +941,6 @@ CSS тема через переменные:
 ```css
 .kdraw-container {
   --kdraw-bg: transparent;
-  --kdraw-accent: #0ea5e9;
-  --kdraw-surface: #111;
-  --kdraw-surface-fg: #eee;
+  --kdraw-z-pane: 400; /* default z для createPane HTML */
 }
 ```

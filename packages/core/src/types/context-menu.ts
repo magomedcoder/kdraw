@@ -24,6 +24,11 @@ export interface KdrawContextMenuItem {
   className?: string
 }
 
+/**
+ * Непрозрачный ref пункта меню (не HTMLElement)
+ */
+export type KdrawContextMenuItemRef = number
+
 export interface KdrawViewportContextMenuOptions {
   contextmenu?: boolean
   contextmenuItems?: KdrawContextMenuItem[]
@@ -37,13 +42,13 @@ export interface KdrawViewportContextMenuOptions {
 export interface KdrawContextMenuHandler {
   showAt(point: unknown, data?: unknown): void
   hide(): void
-  addItem(options: KdrawContextMenuItem): HTMLElement
-  insertItem(options: KdrawContextMenuItem, index?: number): HTMLElement
-  removeItem(item: HTMLElement | number): HTMLElement | null
-  removeAllItems(): HTMLCollection
+  addItem(options: KdrawContextMenuItem): KdrawContextMenuItemRef
+  insertItem(options: KdrawContextMenuItem, index?: number): KdrawContextMenuItemRef
+  removeItem(item: KdrawContextMenuItemRef): KdrawContextMenuItemRef | null
+  removeAllItems(): void
   hideAllItems(): void
   showAllItems(): void
-  setDisabled(item: HTMLElement | number, disabled: boolean): void
+  setDisabled(item: KdrawContextMenuItemRef, disabled: boolean): void
   isVisible(): boolean
   revealRefreshItemFirst(): number
 }

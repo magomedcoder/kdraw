@@ -174,7 +174,7 @@ export class Keyboard extends Handler {
         }
       }
     } else if (key in this._zoomKeys) {
-      map.setZoom(map.getZoom() + (e.shiftKey ? 3 : 1) * this._zoomKeys[key])
+      map.setZoom(map._getTargetZoom() + (e.shiftKey ? 3 : 1) * this._zoomKeys[key])
     } else if (key === 'Escape' && map._popup && map._popup.options?.closeOnEscapeKey) {
       map.closePopup()
     } else {

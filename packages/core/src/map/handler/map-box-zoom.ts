@@ -6,22 +6,22 @@ import * as DomEvent from '../../kernel/dom/dom-event'
 import { XYBounds } from '../../surfaces/geo/xy-bounds'
 import { Bounds } from '../../kernel/math/bounds'
 import type { Point } from '../../kernel/math/point'
+import { getCanvasUi } from '../../render/canvas-ui'
 
 /**
- * kdraw.Handler.BoxZoom - масштабирование карты перетаскиванием с Shift (по прямоугольной области), включено по умолчанию
+ * kdraw.Handler.BoxZoom - масштабирование карты перетаскиванием с Shift (по прямоугольной области), включено по умолчанию.
+ * Рамка рисуется на CanvasUiLayer, без DOM-div.
  */
 
 Viewport.mergeOptions({
-  boxZoom: true //  Можно ли масштабировать карту до прямоугольной области, выделенной мышью с зажатым Shift
+  boxZoom: true
 })
 
 export interface BoxZoomHandler extends HandlerInstance {
   _map: ViewportInstance
   _container: HTMLElement
-  _pane?: HTMLElement
   _resetStateTimeout: ReturnType<typeof setTimeout>
   _moved?: boolean
-  _box?: HTMLElement
   _startPoint?: Point
   _point?: Point
   moved(): boolean
@@ -30,17 +30,14 @@ export interface BoxZoomHandler extends HandlerInstance {
 export class BoxZoom extends Handler {
   declare _map: ViewportInstance
   declare _container: HTMLElement
-  declare _pane?: HTMLElement
   declare _resetStateTimeout: ReturnType<typeof setTimeout>
   declare _moved?: boolean
-  declare _box?: HTMLElement
   declare _startPoint?: Point
   declare _point?: Point
 
   constructor(map: ViewportInstance) {
     super(map)
     this._container = map._container
-    this._pane = map._panes.overlayPane
     this._resetStateTimeout = 0
     map.on('unload', this._destroy, this)
   }
@@ -58,8 +55,7 @@ export class BoxZoom extends Handler {
   }
 
   _destroy() {
-    DomUtil.remove(this._pane!)
-    delete this._pane
+    getCanvasUi(this._map).setBox(null)
   }
 
   _resetState() {
@@ -79,7 +75,6 @@ export class BoxZoom extends Handler {
       return false
     }
 
-    // Отменить отложенный resetState, иначе взаимодействие прервётся и в контейнере останется элемент рамки
     this._clearDeferredResetState()
     this._resetState()
 
@@ -99,27 +94,23 @@ export class BoxZoom extends Handler {
   _onMouseMove(e: MouseEvent) {
     if (!this._moved) {
       this._moved = true
-
-      this._box = DomUtil.create('div', 'kdraw-zoom-box', this._container)
       DomUtil.addClass(this._container, 'kdraw-crosshair')
-
       this._map.fire('boxzoomstart')
     }
 
     this._point = this._map.mouseEventToContainerPoint(e)
-
     const bounds = new Bounds(this._point!, this._startPoint!)
-    const size = bounds.getSize()
-
-    DomUtil.setPosition(this._box!, bounds.min!)
-
-    this._box!.style.width = size.x + 'px'
-    this._box!.style.height = size.y + 'px'
+    getCanvasUi(this._map).setBox({
+      minX: bounds.min!.x,
+      minY: bounds.min!.y,
+      maxX: bounds.max!.x,
+      maxY: bounds.max!.y,
+    })
   }
 
   _finish() {
     if (this._moved) {
-      DomUtil.remove(this._box!)
+      getCanvasUi(this._map).setBox(null)
       DomUtil.removeClass(this._container, 'kdraw-crosshair')
     }
 
@@ -164,7 +155,4 @@ export class BoxZoom extends Handler {
   }
 }
 
-/**
- * Обработчик масштабирования рамкой (Shift + перетаскивание мышью)
- */
 Viewport.addInitHook('addHandler', 'boxZoom', BoxZoom)

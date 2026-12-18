@@ -3,7 +3,7 @@ import * as DomEvent from '../kernel/dom/dom-event'
 import { SceneObject } from './object'
 import { Popup } from './popup'
 import { Tooltip } from './tooltip'
-import type { DivOverlay } from './div-overlay'
+import type { UiOverlay } from './ui-overlay'
 
 function isFeatureGroupLayer(layer: SceneObject): layer is SceneObject & {
   getLayers(): SceneObject[]
@@ -16,7 +16,7 @@ function isFeatureGroupLayer(layer: SceneObject): layer is SceneObject & {
   return typeof candidate.getLayers === 'function' && typeof candidate.setStyle === 'function'
 }
 
-function initOverlay(this: SceneObject, OverlayClass: typeof Popup | typeof Tooltip, old: DivOverlay | null | undefined, content: unknown, options?: object): DivOverlay {
+function initOverlay(this: SceneObject, OverlayClass: typeof Popup | typeof Tooltip, old: UiOverlay | null | undefined, content: unknown, options?: object): UiOverlay {
   if (content instanceof OverlayClass) {
     Util.setOptions(content, options as Util.AnyObject | undefined)
     content._source = this
@@ -108,7 +108,7 @@ SceneObject.prototype._openPopup = function(this: SceneObject, e: any) {
   DomEvent.stop(e)
 
   const target = e.layer || e.target
-  const isPath = !!(target && (target._renderer || target._path))
+  const isPath = !!(target && target._renderer)
   if (this._popup._source === target && !isPath) {
     if (this._map.hasLayer(this._popup)) {
       this.closePopup()
@@ -168,11 +168,6 @@ SceneObject.prototype._initTooltipInteractions = function(this: SceneObject, rem
     events.mouseover = this._openTooltip
     events.mouseout = this.closeTooltip
     events.click = this._openTooltip
-    if (this._map) {
-      this._addFocusListeners()
-    } else {
-      events.add = this._addFocusListeners
-    }
   } else {
     events.add = this._openTooltip
   }
@@ -194,16 +189,6 @@ SceneObject.prototype.openTooltip = function(this: SceneObject, xy?: any) {
     }
     if (this._tooltip._prepareOpen(xy)) {
       this._tooltip.openOn(this._map!)
-
-      const self = this as SceneObject & {
-        getElement?: () => HTMLElement | SVGElement | undefined
-        eachLayer?: (fn: (layer: SceneObject) => void, context?: unknown) => unknown
-      }
-      if (self.getElement) {
-        this._setAriaDescribedByOnLayer(this)
-      } else if (self.eachLayer) {
-        self.eachLayer(this._setAriaDescribedByOnLayer, this)
-      }
     }
   }
   return this
@@ -236,38 +221,6 @@ SceneObject.prototype.setTooltipContent = function(this: SceneObject, content: a
 
 SceneObject.prototype.getTooltip = function(this: SceneObject) {
   return this._tooltip
-}
-
-SceneObject.prototype._addFocusListeners = function(this: SceneObject) {
-  const self = this as SceneObject & {
-    getElement?: () => HTMLElement | SVGElement | undefined
-    eachLayer?: (fn: (layer: SceneObject) => void, context?: unknown) => unknown
-  }
-  if (self.getElement) {
-    this._addFocusListenersOnLayer(this)
-  } else if (self.eachLayer) {
-    self.eachLayer(this._addFocusListenersOnLayer, this)
-  }
-}
-
-SceneObject.prototype._addFocusListenersOnLayer = function(this: SceneObject, layer: SceneObject) {
-  const getEl = (layer as SceneObject & { getElement?: () => HTMLElement | SVGElement | undefined }).getElement
-  const el = typeof getEl === 'function' && getEl.call(layer)
-  if (el) {
-    DomEvent.on(el, 'focus', function(this: SceneObject) {
-      this._tooltip!._source = layer
-      this.openTooltip()
-    }, this)
-    DomEvent.on(el, 'blur', this.closeTooltip, this)
-  }
-}
-
-SceneObject.prototype._setAriaDescribedByOnLayer = function(this: SceneObject, layer: SceneObject) {
-  const getEl = (layer as SceneObject & { getElement?: () => HTMLElement | SVGElement | undefined }).getElement
-  const el = typeof getEl === 'function' && getEl.call(layer)
-  if (el && this._tooltip?._container) {
-    el.setAttribute('aria-describedby', this._tooltip._container.id)
-  }
 }
 
 SceneObject.prototype._openTooltip = function(this: SceneObject, e: any) {

@@ -15,7 +15,6 @@ export interface PathOptions extends SceneObjectOptions {
   fillColor?: string | null
   fillOpacity?: number
   fillRule?: CanvasFillRule
-  className?: string
   interactive?: boolean
   renderer?: Renderer
   [key: string]: any
@@ -24,12 +23,10 @@ export interface PathOptions extends SceneObjectOptions {
 export interface Path extends SceneObject {
   options: PathOptions
   _renderer?: Renderer
-  _path?: HTMLElement
   redraw(): this
   setStyle(style: PathOptions): this
   bringToFront(): this
   bringToBack(): this
-  getElement(): HTMLElement | undefined
 }
 
 export type PathConstructor = typeof Path
@@ -37,12 +34,10 @@ export type PathConstructor = typeof Path
 /**
  * Базовый векторный слой (линии, полигоны, круги).
  * Сам не рисует: рисуется только Canvas-рендерером (карта назначает его сама или явно через options.renderer).
- * Отдельного DOM-элемента у path нет (_path не задаётся Canvas-рендерером): слой рисуется в контейнере рендерера.
  */
 export class Path extends SceneObject {
   declare options: PathOptions
   declare _renderer?: Renderer
-  declare _path?: HTMLElement
 
   beforeAdd(map: import('../scene/viewport').Viewport) {
     this._renderer = map.getRenderer(this) as import('../render/renderer').Renderer
@@ -92,10 +87,6 @@ export class Path extends SceneObject {
     }
 
     return this
-  }
-
-  getElement(): HTMLElement | undefined {
-    return this._path
   }
 
   eachXY(callback: (xy: any) => void, context?: unknown) {

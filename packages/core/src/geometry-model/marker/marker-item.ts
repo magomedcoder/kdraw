@@ -38,6 +38,7 @@ export function createMarkerItem(opts: CreateMarkerItemOptions): MarkerItem {
       draggable: opts.draggable,
       iconSizeForZoom: opts.iconSizeForZoom,
       shape: opts.shape ?? (iconOpts ? undefined : 'circle'),
+      arrowDirection: opts.arrowDirection,
       radius: opts.radius,
       color: opts.color,
       fillColor: opts.fillColor,

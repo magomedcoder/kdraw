@@ -1,74 +1,57 @@
 import { Handler } from '../kernel/handler'
 import * as Util from '../kernel/util'
 import Browser from '../kernel/browser'
-import * as DomUtil from '../kernel/dom/dom-util'
 import * as DomEvent from '../kernel/dom/dom-event'
 import { XY } from '../surfaces/geo/xy'
 import { toPoint } from '../kernel/math/point'
 import { Viewport } from '../scene/viewport'
-import type { KdrawContextMenuHandler, KdrawContextMenuItem, KdrawContextMenuEventData } from '../types'
+import { getCanvasUi, type CanvasUiMenuItem } from '../render/canvas-ui'
+import type { KdrawContextMenuHandler, KdrawContextMenuItem, KdrawContextMenuEventData, KdrawContextMenuItemRef } from '../types'
 
 export type ContextMenuItemOptions = KdrawContextMenuItem
 export type ContextMenuShowData = KdrawContextMenuEventData & Record<string, unknown>
 
+type MenuEntry = {
+  id: number
+  options: KdrawContextMenuItem
+  hidden: boolean
+  disabled: boolean
+  callback?: (data: KdrawContextMenuEventData) => void
+}
+
 export interface ViewportContextMenuHandler extends Handler, KdrawContextMenuHandler {
   _map: InstanceType<typeof Viewport>
-  _items: Array<{
-    id: number
-    el: HTMLElement
-    callback?: (e: unknown) => void
-  }>
-  _container: HTMLDivElement
   _visible: boolean
   _touchstart: string
 }
 
 export interface ContextMenu extends ViewportContextMenuHandler {
   _createItems(): void
-  _createItem(container: any, options: any, index?: any): {
-    id: number
-    el: HTMLElement
-    callback?: (e: unknown) => void
-  }
-  _removeItem(id: any): void
-  _setPosition(pt: any): void
 }
+
+let _nextItemId = 1
+
 
 export class ContextMenu extends Handler implements ViewportContextMenuHandler {
   declare _touchstart: string
   declare _map: InstanceType<typeof Viewport>
-  declare _items: Array<{
-    id: number
-    el: HTMLElement
-    callback?: (e: unknown) => void
-  }>
-  declare _container: HTMLDivElement
   declare _visible: boolean
-  declare _sizeChanged?: boolean
   declare _showLocation: {
-    containerPoint: unknown
+    containerPoint: { x: number; y: number }
     relatedTarget?: unknown
   }
-  declare _size?: {
-    x: number
-    y: number
-  }
+  private _items: MenuEntry[] = []
+  private _menuX = 0
+  private _menuY = 0
+  private _width: number | undefined
+  private _boundSelect: ((id: number) => void) | null = null
+  private _boundHover: ((id: number | null) => void) | null = null
 
   constructor(map: InstanceType<typeof Viewport>) {
     super(map)
-    this._items = []
     this._visible = false
-    const container = this._container = DomUtil.create('div', 'kdraw-contextmenu', map._container) as HTMLDivElement
-    container.style.zIndex = '10000'
-    container.style.position = 'absolute'
-    if (map.options.contextmenuWidth) {
-      container.style.width = map.options.contextmenuWidth + 'px'
-    }
+    this._width = map.options.contextmenuWidth
     this._createItems()
-    DomEvent.on(container, 'click', DomEvent.stop)
-    DomEvent.on(container, 'mousedown', DomEvent.stop)
-    DomEvent.on(container, 'dblclick', DomEvent.stop)
-    DomEvent.on(container, 'contextmenu', DomEvent.stop)
   }
 
   addHooks() {
@@ -97,6 +80,8 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
       mousedown: this._hide,
       zoomstart: this._hide
     }, this)
+    this._unbindUi()
+    getCanvasUi(this._map).setMenu(null)
   }
 
   showAt(point: any, data: any) {
@@ -110,113 +95,84 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     this._hide()
   }
 
-  addItem(options: any, index?: any) {
+  addItem(options: any, index?: any): KdrawContextMenuItemRef {
     return this.insertItem(options, index)
   }
 
-  insertItem(options: any, index: any) {
+  insertItem(options: any, index: any): KdrawContextMenuItemRef {
     index = index !== undefined ? index : this._items.length
-    const item = this._createItem(this._container, options, index)
-    this._items.push(item)
-    this._sizeChanged = true
+    const entry = this._makeEntry(options)
+    this._items.splice(index, 0, entry)
     this._map.fire('contextmenu.additem', {
       contextmenu: this,
-      el: item.el,
-      index: index
+      item: entry.id,
+      index
     })
-    return item.el
+    if (this._visible) this._syncUi()
+    return entry.id
   }
 
-  removeItem(item: any) {
-    const container = this._container
-    if (!isNaN(item)) {
-      item = container.children[item]
-    }
-    if (item) {
-      this._removeItem(Util.stamp(item))
-      this._sizeChanged = true
-      this._map.fire('contextmenu.removeitem', {
-        contextmenu: this,
-        el: item
-      })
-      return item
-    }
-    return null
+  removeItem(itemRef: KdrawContextMenuItemRef): KdrawContextMenuItemRef | null {
+    const idx = this._items.findIndex((it) => it.id === itemRef)
+    if (idx < 0) return null
+    this._items.splice(idx, 1)
+    this._map.fire('contextmenu.removeitem', {
+      contextmenu: this,
+      item: itemRef
+    })
+    if (this._visible) this._syncUi()
+    return itemRef
   }
 
-  removeAllItems() {
-    let items = this._container.children
-    let item
-    while (items.length) {
-      item = items[0]
-      this._removeItem(Util.stamp(item))
-    }
-    return items
+  removeAllItems(): void {
+    this._items = []
+    if (this._visible) this._syncUi()
   }
 
   hideAllItems() {
-    let item, i, l
-    for (i = 0, l = this._items.length; i < l; i++) {
-      item = this._items[i]
-      item.el.style.display = 'none'
+    for (const item of this._items) {
+      item.hidden = true
+    }
+    if (this._visible) {
+      this._syncUi()
     }
   }
 
   revealRefreshItemFirst() {
-    let refreshEl = null
-    for (let i = 0; i < this._items.length; i++) {
-      const el = this._items[i]?.el
-      if (!el) {
-        continue
-      }
-
-      const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
-      if (text === 'Обновить') {
-        refreshEl = el
-        break
-      }
-    }
-
-    if (!refreshEl) {
+    const idx = this._items.findIndex((it) => {
+      const text = String(it.options.text || '').replace(/\s+/g, ' ').trim()
+      return text === 'Обновить'
+    })
+    if (idx < 0) {
       return 0
     }
-
-    refreshEl.style.display = ''
-    if (refreshEl.parentNode && refreshEl.parentNode.firstChild !== refreshEl) {
-      refreshEl.parentNode.insertBefore(refreshEl, refreshEl.parentNode.firstChild)
-    }
-
+    const [entry] = this._items.splice(idx, 1)
+    entry.hidden = false
+    this._items.unshift(entry)
+    if (this._visible) this._syncUi()
     return 1
   }
 
   showAllItems() {
-    let item, i, l
-    for (i = 0, l = this._items.length; i < l; i++) {
-      item = this._items[i]
-      item.el.style.display = ''
+    for (const item of this._items) {
+      item.hidden = false
+    }
+    if (this._visible) {
+      this._syncUi()
     }
   }
 
-  setDisabled(item: any, disabled: any) {
-    const container = this._container
-    const itemCls = 'kdraw-contextmenu-item'
-    if (!isNaN(item)) {
-      item = container.children[item]
-    }
-    if (item && DomUtil.hasClass(item, itemCls)) {
-      if (disabled) {
-        DomUtil.addClass(item, itemCls + '-disabled')
-        this._map.fire('contextmenu.disableitem', {
-          contextmenu: this,
-          el: item
-        })
-      } else {
-        DomUtil.removeClass(item, itemCls + '-disabled')
-        this._map.fire('contextmenu.enableitem', {
-          contextmenu: this,
-          el: item
-        })
-      }
+  setDisabled(itemRef: KdrawContextMenuItemRef, disabled: boolean) {
+    const entry = this._items.find((it) => it.id === itemRef)
+    if (!entry) return
+    entry.disabled = disabled
+    entry.options.disabled = disabled
+    this._map.fire(disabled ? 'contextmenu.disableitem' : 'contextmenu.enableitem', {
+      contextmenu: this,
+      item: itemRef
+    })
+    if (this._visible) {
+      this._syncUi()
     }
   }
 
@@ -224,238 +180,151 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     return this._visible
   }
 
-  _show(e: any) {
+  _createItems() {
+    this._items = []
+    const itemOptions = this._map.options.contextmenuItems || []
+    for (let i = 0, l = itemOptions.length; i < l; i++) {
+      this._items.push(this._makeEntry(itemOptions[i]))
+    }
+    if (this._visible) {
+      this._syncUi()
+    }
+  }
+
+  private _makeEntry(options: any): MenuEntry {
+    const opts: KdrawContextMenuItem = (options === '-' || options?.separator)
+      ? { separator: true }
+      : { ...options }
+    return {
+      id: _nextItemId++,
+      options: opts,
+      hidden: false,
+      disabled: !!opts.disabled,
+      callback: typeof opts.callback === 'function' ? opts.callback : undefined,
+    }
+  }
+
+  private _show(e: any) {
     this._showAtPoint(e.containerPoint, e)
   }
 
-  _showAtPoint(pt: any, data: any) {
-    if (this._items.length) {
-      const event = Util.extend(data || {}, {
-        contextmenu: this
-      })
-      this._showLocation = {
-        containerPoint: pt
-      }
-      if (data && data.relatedTarget) {
-        this._showLocation.relatedTarget = data.relatedTarget
-      }
-      this._setPosition(pt)
-      if (!this._visible) {
-        this._container.style.display = 'block'
-        this._visible = true
-      }
-      this._map.fire('contextmenu.show', event)
+  private _showAtPoint(pt: any, data: any) {
+    const visibleItems = this._items.filter((it) => !it.hidden)
+    if (!visibleItems.length) {
+      return
     }
+
+    const event = Util.extend(data || {}, { contextmenu: this })
+    this._showLocation = {
+        containerPoint: {
+        x: pt.x,
+        y: pt.y
+      }
+    }
+    if (data && data.relatedTarget) {
+      this._showLocation.relatedTarget = data.relatedTarget
+    }
+
+    let x = pt.x
+    let y = pt.y
+    if (this._map.options.contextmenuAnchor) {
+      const anchor = toPoint(this._map.options.contextmenuAnchor!)
+      x += anchor.x
+      y += anchor.y
+    }
+    this._menuX = x
+    this._menuY = y
+    this._visible = true
+    this._bindUi()
+    this._syncUi()
+    this._map.fire('contextmenu.show', event)
   }
 
-  _hide() {
-    if (this._visible) {
-      this._visible = false
-      this._container.style.display = 'none'
-      this._map.fire('contextmenu.hide', { 
-        contextmenu: this
-      })
+  private _hide() {
+    if (!this._visible) {
+      return
     }
+    this._visible = false
+    this._unbindUi()
+    getCanvasUi(this._map).setMenu(null)
+    this._map.fire('contextmenu.hide', { contextmenu: this })
   }
 
-  _onKeyDown(e: KeyboardEvent) {
+  private _onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       this._hide()
     }
   }
 
-  _createItems() {
-    this.removeAllItems()
-    this._items = []
-    const itemOptions = this._map.options.contextmenuItems || []
-    for (let i = 0, l = itemOptions.length; i < l; i++) {
-      this._items.push(this._createItem(this._container, itemOptions[i]))
-    }
+  private _bindUi() {
+    const ui = getCanvasUi(this._map)
+    this._boundSelect = (id: number) => this._onSelect(id)
+    this._boundHover = (_id: number | null) => { }
+    ui.onMenuSelect(this._boundSelect)
+    ui.onMenuHover(this._boundHover)
   }
 
-  _createItem(container: any, options: any, index?: any) {
-    if (options.separator || options === '-') {
-      return this._createSeparator(container, index)
-    }
-    const itemCls = 'kdraw-contextmenu-item'
-    const cls = options.disabled ? (itemCls + ' ' + itemCls + '-disabled') : itemCls
-    const el = this._insertElementAt('a', cls, container, index)
-    const callback = this._createEventHandler(el, options.callback, options.context, options.hideOnSelect)
-    const icon = this._getIcon(options)
-    const iconCls = this._getIconCls(options)
-    let html = ''
-    if (options.danger || options.className === 'danger') {
-      DomUtil.addClass(el, 'kdraw-contextmenu-item-danger')
-    }
-    if (options.className && options.className !== 'danger') {
-      DomUtil.addClass(el, options.className)
-    }
-    if (icon) {
-      html = '<img class="kdraw-contextmenu-icon" src="' + icon + '"/>'
-    } else if (iconCls) {
-      html = '<span class="kdraw-contextmenu-icon ' + iconCls + '"></span>'
-    }
-    el.innerHTML = html + options.text
-    el.href = '#'
-    DomEvent.on(el, 'mouseover', this._onItemMouseOver, this)
-    DomEvent.on(el, 'mouseout', this._onItemMouseOut, this)
-    DomEvent.on(el, 'mousedown', DomEvent.stopPropagation)
-    DomEvent.on(el, 'click', callback)
-    if (Browser.touch) {
-      DomEvent.on(el, this._touchstart, DomEvent.stopPropagation)
-    }
-    if (!Browser.pointer) {
-      DomEvent.on(el, 'click', this._onItemMouseOut, this)
-    }
-    return {
-      id: Util.stamp(el),
-      el: el,
-      callback: callback
-    }
+  private _unbindUi() {
+    const ui = getCanvasUi(this._map)
+    ui.onMenuSelect(null)
+    ui.onMenuHover(null)
+    this._boundSelect = null
+    this._boundHover = null
   }
 
-  _removeItem(id: any) {
-    for (let i = 0, l = this._items.length; i < l; i++) {
-      const item = this._items[i]
-      if (item.id === id) {
-        const el = item.el
-        const callback = item.callback
-        if (callback) {
-          DomEvent.off(el, 'mouseover', this._onItemMouseOver, this)
-          DomEvent.off(el, 'mouseover', this._onItemMouseOut, this)
-          DomEvent.off(el, 'mousedown', DomEvent.stopPropagation)
-          DomEvent.off(el, 'click', callback)
-          if (Browser.touch) {
-            DomEvent.off(el, this._touchstart, DomEvent.stopPropagation)
-          }
-          if (!Browser.pointer) {
-            DomEvent.on(el, 'click', this._onItemMouseOut, this)
-          }
-        }
-        this._container.removeChild(el)
-        this._items.splice(i, 1)
-        return item
-      }
-    }
-    return null
+  private _syncUi() {
+    const ui = getCanvasUi(this._map)
+    const items: CanvasUiMenuItem[] = this._items
+      .filter((it) => !it.hidden)
+      .map((it) => ({
+        id: it.id,
+        text: it.options.text || '',
+        separator: !!it.options.separator,
+        disabled: it.disabled,
+        danger: !!(it.options.danger || it.options.className === 'danger'),
+        icon: Browser.retina && it.options.retinaIcon
+          ? it.options.retinaIcon
+          : it.options.icon,
+      }))
+    ui.setMenu({
+      x: this._menuX,
+      y: this._menuY,
+      width: this._width,
+      items,
+    })
   }
 
-  _createSeparator(container: any, index: any) {
-    const el = this._insertElementAt('div', 'kdraw-contextmenu-separator', container, index)
-    return {
-      id: Util.stamp(el),
-      el: el
+  private _onSelect(id: number) {
+    const entry = this._items.find((it) => it.id === id)
+    if (!entry || entry.disabled || entry.options.separator) {
+      return
     }
-  }
 
-  _createEventHandler(el: any, func: any, context: any, hideOnSelect: any) {
-    const me = this
-    const disabledCls = 'kdraw-contextmenu-item-disabled'
-    const _hideOnSelect = (hideOnSelect !== undefined) ? hideOnSelect : true
-    return function(e: any) {
-      DomEvent.preventDefault(e)
-      DomEvent.stop(e)
-      if (DomUtil.hasClass(el, disabledCls)) {
-        return
-      }
-      const map = me._map
-      const { containerPoint } = me._showLocation
-      const layerPoint = map.containerPointToLayerPoint(containerPoint)
-      const xy = map.layerPointToXY(layerPoint)
-      const { relatedTarget } = me._showLocation
-      const data = {
-        containerPoint: containerPoint,
-        layerPoint: layerPoint,
-        xy: xy,
-        relatedTarget: relatedTarget
-      }
-      if (_hideOnSelect) {
-        me._hide()
-      }
-      if (func) {
-        setTimeout(() => {
-          func.call(context || map, data)
-        }, 0)
-      }
-      me._map.fire('contextmenu.select', {
-        contextmenu: me,
-        el: el
-      })
+    const map = this._map
+    const { containerPoint } = this._showLocation
+    const layerPoint = map.containerPointToLayerPoint(containerPoint)
+    const xy = map.layerPointToXY(layerPoint)
+    const data: KdrawContextMenuEventData = {
+      containerPoint,
+      layerPoint,
+      xy,
+      relatedTarget: this._showLocation.relatedTarget,
     }
-  }
 
-  _insertElementAt(tagName: any, className: any, container: any, index: any) {
-    let refEl
-    const el = document.createElement(tagName)
-    el.className = className
-    if (index !== undefined) {
-      refEl = container.children[index]
+    const hideOnSelect = entry.options.hideOnSelect !== false
+    if (hideOnSelect) {
+      this._hide()
     }
-    if (refEl) {
-      container.insertBefore(el, refEl)
-    } else {
-      container.appendChild(el)
+
+    if (entry.callback) {
+      setTimeout(() => {
+        entry.callback!.call(entry.options.context || map, data)
+      }, 0)
     }
-    return el
-  }
-
-  _getIcon(options: any) {
-    return Browser.retina && options.retinaIcon || options.icon
-  }
-
-  _getIconCls(options: any) {
-    return Browser.retina && options.retinaIconCls || options.iconCls
-  }
-
-  _setPosition(pt: any) {
-    const mapSize = this._map.getSize()
-    const container = this._container as HTMLDivElement & { _ui_tile_pos?: unknown }
-    const containerSize = this._getElementSize(container)
-    if (this._map.options.contextmenuAnchor) {
-      const anchor = toPoint(this._map.options.contextmenuAnchor!)
-      pt = pt.add(anchor)
-    }
-    container._ui_tile_pos = pt
-    if (pt.x + containerSize.x > mapSize.x) {
-      container.style.left = 'auto'
-      container.style.right = Math.min(Math.max(mapSize.x - pt.x, 0), mapSize.x - containerSize.x - 1) + 'px'
-    } else {
-      container.style.left = Math.max(pt.x, 0) + 'px'
-      container.style.right = 'auto'
-    }
-    if (pt.y + containerSize.y > mapSize.y) {
-      container.style.top = 'auto'
-      container.style.bottom = Math.min(Math.max(mapSize.y - pt.y, 0), mapSize.y - containerSize.y - 1) + 'px'
-    } else {
-      container.style.top = Math.max(pt.y, 0) + 'px'
-      container.style.bottom = 'auto'
-    }
-  }
-
-  _getElementSize(el: any) {
-    let size = this._size
-    const initialDisplay = el.style.display
-    if (!size || this._sizeChanged) {
-      size = { x: 0, y: 0 }
-      el.style.left = '-999999px'
-      el.style.right = 'auto'
-      el.style.display = 'block'
-      size.x = el.offsetWidth
-      size.y = el.offsetHeight
-      el.style.left = 'auto'
-      el.style.display = initialDisplay
-      this._sizeChanged = false
-      this._size = size
-    }
-    return size
-  }
-
-  _onItemMouseOver(e: any) {
-    DomUtil.addClass(e.target, 'over')
-  }
-
-  _onItemMouseOut(e: any) {
-    DomUtil.removeClass(e.target, 'over')
+    map.fire('contextmenu.select', {
+      contextmenu: this,
+      item: id
+    })
   }
 }
 

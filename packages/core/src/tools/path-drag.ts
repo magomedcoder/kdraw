@@ -1,10 +1,10 @@
 import { Handler } from '../kernel/handler'
-import * as DomUtil from '../kernel/dom/dom-util'
 import { Draggable } from '../kernel/dom/draggable'
 import { Point, toPoint } from '../kernel/math/point'
 import { toXY } from '../surfaces/geo/xy'
 import { XYBounds } from '../surfaces/geo/xy-bounds'
 import { Path } from '../geometry-model/path'
+import { getWorldCompositor } from '../render/compositor'
 import type { KdrawPathDragHandler } from '../types'
 
 /**
@@ -27,10 +27,8 @@ class PathDraggable extends Draggable {
 
   constructor(path: InstanceType<typeof Path>) {
     const map = path._map!
-    const renderer = map.getRenderer(path) as {
-      _container?: HTMLElement
-    }
-    const element = renderer._container!
+    // Буфер рендерера off-DOM: mousedown ловим на общем world canvas, попадание - _containsPoint
+    const element = getWorldCompositor(map).getContainer()
     super(element, element, true)
     this._path = path
     this._canvas = true
@@ -76,12 +74,10 @@ export class PathDrag extends Handler {
       this._draggable = new PathDraggable(this._path)
     }
     this._draggable.on(this.getEvents(), this).enable()
-    DomUtil.addClass(this._draggable._element, 'kdraw-path-draggable')
   }
 
   removeHooks() {
     this._draggable!.off(this.getEvents(), this).disable()
-    DomUtil.removeClass(this._draggable!._element, 'kdraw-path-draggable')
   }
 
   moved() {

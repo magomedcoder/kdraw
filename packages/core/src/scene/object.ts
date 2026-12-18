@@ -24,7 +24,10 @@ export interface LayerHost {
   hasLayer(layer: SceneObject | number): boolean
 }
 
-export type DivOverlayContent = string | HTMLElement | ((layer: SceneObject) => string | HTMLElement)
+/**
+ * Контент popup/tooltip: на canvas сводится к plain text (overlayContentToPlainText)
+ */
+export type OverlayContent = string | HTMLElement | ((layer: SceneObject) => string | HTMLElement)
 
 export interface SceneObject extends IEvented {
   options: SceneObjectOptions
@@ -36,28 +39,25 @@ export interface SceneObject extends IEvented {
   addTo(map: LayerHost): this
   remove(): this
   removeFrom(obj: LayerHost | null | undefined): this
-  getPane(name?: string): HTMLElement
-  addInteractiveTarget(targetEl: HTMLElement | SVGElement): this
-  removeInteractiveTarget(targetEl: HTMLElement | SVGElement): this
   onAdd?(map?: SceneViewport): void
   onRemove?(map?: SceneViewport): void
   beforeAdd?(map?: SceneViewport): void
   getEvents?(): Record<string, Function>
-  bindPopup(content: DivOverlayContent | Popup, options?: PopupOptions): this
+  bindPopup(content: OverlayContent | Popup, options?: PopupOptions): this
   unbindPopup(): this
   openPopup(xy?: unknown): this
   closePopup(): this
   togglePopup(): this
   isPopupOpen(): boolean
-  setPopupContent(content: DivOverlayContent | Popup): this
+  setPopupContent(content: OverlayContent | Popup): this
   getPopup(): Popup | null | undefined
-  bindTooltip(content: DivOverlayContent | Tooltip, options?: TooltipOptions): this
+  bindTooltip(content: OverlayContent | Tooltip, options?: TooltipOptions): this
   unbindTooltip(): this
   openTooltip(xy?: unknown): this
   closeTooltip(): this
   toggleTooltip(): this
   isTooltipOpen(): boolean
-  setTooltipContent(content: DivOverlayContent | Tooltip): this
+  setTooltipContent(content: OverlayContent | Tooltip): this
   getTooltip(): Tooltip | null | undefined
   [key: string]: any
 }
@@ -79,7 +79,7 @@ export class SceneObject extends Evented implements IEvented {
   declare _tooltipHandlersAdded?: boolean
   declare _openOnceFlag?: boolean
   declare _xy?: unknown
-  declare _items?: HTMLElement[]
+  declare _items?: number[]
 
   addTo(map: LayerHost): this {
     map.addLayer(this)
@@ -94,20 +94,6 @@ export class SceneObject extends Evented implements IEvented {
     if (obj) {
       obj.removeLayer(this)
     }
-    return this
-  }
-
-  getPane(name?: string): HTMLElement {
-    return this._map!.getPane(name ? (this.options[name] || name) : this.options.pane)
-  }
-
-  addInteractiveTarget(targetEl: HTMLElement | SVGElement): this {
-    this._map!._targets[Util.stamp(targetEl as Util.Stamped)] = this
-    return this
-  }
-
-  removeInteractiveTarget(targetEl: HTMLElement | SVGElement): this {
-    delete this._map!._targets[Util.stamp(targetEl as Util.Stamped)]
     return this
   }
 

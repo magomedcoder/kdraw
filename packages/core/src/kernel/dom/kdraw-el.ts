@@ -48,14 +48,6 @@ export function isClickDisabled(el: HTMLElement): boolean {
   return !!(el as KdrawDomEl)._kdraw_disable_click
 }
 
-export function setClickDisabled(el: HTMLElement, disabled: boolean): void {
-  if (disabled) {
-    (el as KdrawDomEl)._kdraw_disable_click = true
-  } else {
-    delete (el as KdrawDomEl)._kdraw_disable_click
-  }
-}
-
 export function areEventsDisabled(el: HTMLElement): boolean {
   return !!(el as KdrawDomEl)._kdraw_disable_events
 }
@@ -65,17 +57,6 @@ export function setEventsDisabled(el: HTMLElement, disabled: boolean): void {
     (el as KdrawDomEl)._kdraw_disable_events = true
   } else {
     delete (el as KdrawDomEl)._kdraw_disable_events
-  }
-}
-
-export function getKdrawEvents(el: EventTarget): Record<string, unknown> | undefined {
-  return (el as KdrawDomEl)._kdraw_events
-}
-
-export function setKdrawEvents(el: EventTarget, events: Record<string, unknown>): void {
-  const node = asKdrawEl(el)
-  if (node) {
-    node._kdraw_events = events
   }
 }
 

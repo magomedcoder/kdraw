@@ -3,8 +3,31 @@ import { Evented } from '../events'
 import * as DomUtil from './dom-util'
 import type { Point } from '../math/point'
 
+/**
+ * Анимируемая позиция без DOM (например pan offset viewport)
+ */
+export type PosTarget = {
+  getPos(): Point
+  setPos(pos: Point): void
+}
+
+function toPosTarget(target: HTMLElement | PosTarget): PosTarget {
+  if (typeof (target as PosTarget).getPos === 'function') {
+    return target as PosTarget
+  }
+  const el = target as HTMLElement
+  return {
+    getPos: () => DomUtil.getPosition(el),
+    setPos: (pos) => DomUtil.setPosition(el, pos),
+  }
+}
+
+/**
+ * rAF-анимация позиции с ease-out: step на каждом кадре, end в конце (или на stop).
+ * Цель - DOM-элемент (setPosition) или PosTarget.
+ */
 export class PosAnimation extends Evented {
-  _el?: HTMLElement
+  _target?: PosTarget
   _inProgress?: boolean
   _duration?: number
   _easeOutPower?: number
@@ -13,14 +36,14 @@ export class PosAnimation extends Evented {
   _startTime?: number
   _animId?: number
 
-  run(el: HTMLElement, newPos: Point, duration = 0.25, easeLinearity = 0.5): void {
+  run(target: HTMLElement | PosTarget, newPos: Point, duration = 0.25, easeLinearity = 0.5): void {
     this.stop()
 
-    this._el = el
+    this._target = toPosTarget(target)
     this._inProgress = true
     this._duration = duration
     this._easeOutPower = 1 / Math.max(easeLinearity, 0.2)
-    this._startPos = DomUtil.getPosition(el)
+    this._startPos = this._target.getPos()
     this._offset = newPos.subtract(this._startPos)
     this._startTime = Date.now()
 
@@ -57,7 +80,7 @@ export class PosAnimation extends Evented {
     if (round) {
       pos._round()
     }
-    DomUtil.setPosition(this._el!, pos)
+    this._target!.setPos(pos)
     this.fire('step')
   }
 

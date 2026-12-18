@@ -10,7 +10,6 @@ export interface IconOptions {
   iconUrl?: string | null
   iconSize?: PointExpression | null
   iconAnchor?: PointExpression | null
-  className?: string
   [key: string]: unknown
 }
 

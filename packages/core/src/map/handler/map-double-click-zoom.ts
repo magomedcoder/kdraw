@@ -26,7 +26,7 @@ export class DoubleClickZoom extends Handler {
 
   _onDoubleClick(e: any) {
     const map = this._map
-    const oldZoom = map.getZoom()
+    const oldZoom = map._getTargetZoom()
     const  delta = map.options.zoomDelta as number
     const zoom = e.originalEvent.shiftKey ? oldZoom - delta : oldZoom + delta
 
