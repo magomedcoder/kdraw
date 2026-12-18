@@ -25,19 +25,26 @@ yarn add git+https://github.com/magomedcoder/kdraw.git
 yarn add file:../kdraw
 ```
 
+Vue-адаптер (отдельный пакет):
+
+```bash
+yarn add file:../kdraw/packages/vue
+```
+
 ---
 
 
 ```ts
 import * as kdraw from 'kdraw'
-import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
 import { tileLayer, xy } from 'kdraw/geo' // карта / тайлы
+import { createPlaneViewport, destroyPlaneViewport } from 'kdraw/plane'
 import { mountGraphScene, layoutToSceneXY } from 'kdraw/graph' // граф на plane
+import { useKDraw, useKDrawPlane } from 'kdraw-vue' // Vue 3
 import 'kdraw/css'
 ```
 
-**x = lat** - широта (север–юг).  
-**y = lng** - долгота (запад–восток).
+**x = lat** - широта (север-юг).  
+**y = lng** - долгота (запад-восток).
 
 В kdraw координаты сцены всегда в порядке `(x, y)` = `(lat, lng)`, а не как в GeoJSON (`[lng, lat]`).
 
@@ -127,7 +134,7 @@ p.toString()
 
 ```ts
 // Карта
-const vp = kdraw.viewport(document.getElementById('map')!, {
+const kd = kdraw.viewport(document.getElementById('map')!, {
   center: [55.75, 37.61],
   zoom: 12,
   minZoom: 2,
@@ -137,7 +144,7 @@ const vp = kdraw.viewport(document.getElementById('map')!, {
 })
 
 // Схема
-const plane = createPlaneViewport(el, {
+const kd = createPlaneViewport(el, {
   center: {
     x: 0,
     y: 0
@@ -151,20 +158,20 @@ const plane = createPlaneViewport(el, {
 })
 destroyPlaneViewport(plane)
 
-vp.remove()
-vp.whenReady(() => console.log('ready'))
-vp.getContainer()
+kd.remove()
+kd.whenReady(() => console.log('ready'))
+kd.getContainer()
 ```
 
 ### Вид и зум
 
 ```ts
-vp.setView([55.75, 37.61], 14)
-vp.setZoom(13)
-vp.zoomIn()
-vp.zoomOut(1)
-vp.setZoomAround([55.75, 37.61], 15)
-vp.fitBounds(
+kd.setView([55.75, 37.61], 14)
+kd.setZoom(13)
+kd.zoomIn()
+kd.zoomOut(1)
+kd.setZoomAround([55.75, 37.61], 15)
+kd.fitBounds(
   [
     [55.74, 37.60],
     [55.76, 37.62]
@@ -173,86 +180,86 @@ vp.fitBounds(
     padding: [20, 20]
   }
 )
-vp.fitWorld()
-vp.panTo([55.76, 37.63])
-vp.panBy([100, 50]) // пиксели
-vp.flyTo([55.75, 37.61], 15)
-vp.flyToBounds([[55.74, 37.60], [55.76, 37.62]])
-vp.panInsideBounds([[55.7, 37.5], [55.8, 37.7]])
-vp.panInside([55.75, 37.61], { padding: [40, 40] })
-vp.setMaxBounds([[-90, -180], [90, 180]])
-vp.setMinZoom(3)
-vp.setMaxZoom(18)
-vp.invalidateSize()
-vp.stop()
+kd.fitWorld()
+kd.panTo([55.76, 37.63])
+kd.panBy([100, 50]) // пиксели
+kd.flyTo([55.75, 37.61], 15)
+kd.flyToBounds([[55.74, 37.60], [55.76, 37.62]])
+kd.panInsideBounds([[55.7, 37.5], [55.8, 37.7]])
+kd.panInside([55.75, 37.61], { padding: [40, 40] })
+kd.setMaxBounds([[-90, -180], [90, 180]])
+kd.setMinZoom(3)
+kd.setMaxZoom(18)
+kd.invalidateSize()
+kd.stop()
 ```
 
 ### Геттеры
 
 ```ts
-vp.getCenter() // XY
-vp.getZoom()
-vp.getBounds() // XYBounds
-vp.getMinZoom()
-vp.getMaxZoom()
-vp.getBoundsZoom(bounds, false, paddingPoint)
-vp.getSize() // Point
-vp.getPixelBounds()
-vp.getPixelOrigin()
-vp.getPixelWorldBounds()
-vp.getPane('overlayPane')
-vp.getPanes()
-vp.getZoomScale(15)
-vp.getScaleZoom(2)
+kd.getCenter() // XY
+kd.getZoom()
+kd.getBounds() // XYBounds
+kd.getMinZoom()
+kd.getMaxZoom()
+kd.getBoundsZoom(bounds, false, paddingPoint)
+kd.getSize() // Point
+kd.getPixelBounds()
+kd.getPixelOrigin()
+kd.getPixelWorldBounds()
+kd.getPane('overlayPane')
+kd.getPanes()
+kd.getZoomScale(15)
+kd.getScaleZoom(2)
 ```
 
 ### Проекции и конвертации
 
 ```ts
-vp.project(xy, zoom?) // Point
-vp.unproject(point, zoom?) // XY
-vp.xyToLayerPoint(xy)
-vp.layerPointToXY(point)
-vp.xyToContainerPoint(xy)
-vp.containerPointToXY(point)
-vp.containerPointToLayerPoint(point)
-vp.layerPointToContainerPoint(point)
-vp.mouseEventToContainerPoint(domEvent)
-vp.mouseEventToLayerPoint(domEvent)
-vp.mouseEventToXY(domEvent)
-vp.wrapXY(xy)
-vp.wrapXYBounds(bounds)
-vp.distance(xy1, xy2)
+kd.project(xy, zoom?) // Point
+kd.unproject(point, zoom?) // XY
+kd.xyToLayerPoint(xy)
+kd.layerPointToXY(point)
+kd.xyToContainerPoint(xy)
+kd.containerPointToXY(point)
+kd.containerPointToLayerPoint(point)
+kd.layerPointToContainerPoint(point)
+kd.mouseEventToContainerPoint(domEvent)
+kd.mouseEventToLayerPoint(domEvent)
+kd.mouseEventToXY(domEvent)
+kd.wrapXY(xy)
+kd.wrapXYBounds(bounds)
+kd.distance(xy1, xy2)
 ```
 
 ### Слои на карте
 
 ```ts
-vp.addLayer(layer)
-vp.removeLayer(layer)
-vp.hasLayer(layer)
-vp.eachLayer((layer) => {})
-vp.getRenderer(pathLayer)
-vp.createPane('myPane')
+kd.addLayer(layer)
+kd.removeLayer(layer)
+kd.hasLayer(layer)
+kd.eachLayer((layer) => {})
+kd.getRenderer(pathLayer)
+kd.createPane('myPane')
 ```
 
 ### Popup / tooltip на карте
 
 ```ts
-vp.openPopup('текст', [55.75, 37.61])
-vp.closePopup()
-vp.openTooltip('tip', [55.75, 37.61])
-vp.closeTooltip()
+kd.openPopup('текст', [55.75, 37.61])
+kd.closePopup()
+kd.openTooltip('tip', [55.75, 37.61])
+kd.closeTooltip()
 ```
 
 ### События viewport
 
 ```ts
-vp.on('click', (e) => console.log(e.xy, e.containerPoint, e.originalEvent))
-vp.on('dblclick mousedown mouseup mousemove', () => {})
-vp.on('zoom zoomend move moveend', () => {})
-vp.once('load', () => {})
-vp.off('click', handler)
+kd.on('click', (e) => console.log(e.xy, e.containerPoint, e.originalEvent))
+kd.on('dblclick mousedown mouseup mousemove', () => {})
+kd.on('zoom zoomend move moveend', () => {})
+kd.once('load', () => {})
+kd.off('click', handler)
 ```
 
 ---
@@ -260,9 +267,9 @@ vp.off('click', handler)
 ## 3. Общее для слоёв SceneObject
 
 ```ts
-layer.addTo(vp)
+layer.addTo(kd)
 layer.remove()
-layer.removeFrom(vp)
+layer.removeFrom(kd)
 
 layer.bindPopup('HTML или DOM', { maxWidth: 300 })
 layer.unbindPopup()
@@ -310,7 +317,7 @@ const popup = kdraw.popup({
 })
   .setContent('hi')
   .setXY([55.75, 37.61])
-popup.openOn(vp)
+popup.openOn(kd)
 popup.close()
 popup.getXY()
 popup.bringToFront()
@@ -321,7 +328,7 @@ const tip = kdraw.tooltip({
 })
   .setContent('tip')
   .setXY([55.75, 37.61])
-tip.openOn(vp)
+tip.openOn(kd)
 tip.setOpacity(0.9)
 ```
 
@@ -351,7 +358,7 @@ path.getElement() // у Canvas path обычно undefined
 path.eachXY((xy) => console.log(xy.x, xy.y))
 ```
 
-### `polyline` / `Polyline`
+### polyline / Polyline
 
 ```ts
 const line = kdraw.polyline(
@@ -363,7 +370,7 @@ const line = kdraw.polyline(
     color: '#e11',
     weight: 3
   }
-).addTo(vp)
+).addTo(kd)
 
 line.getXYs()
 line.setXYs([
@@ -396,7 +403,7 @@ const poly = kdraw.polygon(
     color: '#06c',
     fillOpacity: 0.2
   }
-).addTo(vp)
+).addTo(kd)
 
 poly.getXYs()
 poly.setXYs([...])
@@ -417,7 +424,7 @@ const rect = kdraw.rectangle(
     [55.76, 37.62],
   ],
   { fillOpacity: 0.1 }
-).addTo(vp)
+).addTo(kd)
 
 rect.getBounds()
 rect.setBounds(kdraw.xyBounds([55.74, 37.60], [55.76, 37.62]))
@@ -432,7 +439,7 @@ const circle = kdraw.circle(
     radius: 200,
     color: '#06c'
   }
-).addTo(vp)
+).addTo(kd)
 circle.getXY()
 circle.setXY([55.751, 37.611])
 circle.getRadius()
@@ -450,7 +457,7 @@ const cm = kdraw.circleMarker(
     radius: 8,
     fillColor: '#e11'
   }
-).addTo(vp)
+).addTo(kd)
 cm.getXY()
 cm.setXY([55.75, 37.62])
 cm.getRadius()
@@ -467,7 +474,7 @@ const c = kdraw.circle(
     radius: 50,
     draggable: true
   }
-).addTo(vp)
+).addTo(kd)
 c.dragging.enable()
 c.dragging.disable()
 c.dragging.enabled()
@@ -498,7 +505,7 @@ const marker = kdraw.marker(
     icon,
     draggable: true
   }
-).addTo(vp)
+).addTo(kd)
 marker.getXY()
 marker.setXY([55.76, 37.62])
 marker.setIcon(div)
@@ -521,7 +528,9 @@ marker.editEnabled()
 ### layerGroup
 
 ```ts
-const g = kdraw.layerGroup().addTo(vp)
+const g = kdraw.layerGroup()
+  .addTo(kd)
+
 g.addLayer(marker)
 g.removeLayer(marker)
 g.hasLayer(marker)
@@ -540,20 +549,23 @@ g.toGeoJSON()
 
 ```ts
 const fg = kdraw.featureGroup([line, poly])
-  .addTo(vp)
+  .addTo(kd)
 fg.addLayer(marker)
 fg.removeLayer(marker)
 fg.setStyle({ weight: 2 })
 fg.bringToFront()
 fg.bringToBack()
 fg.getBounds()
-vp.fitBounds(fg.getBounds())
+
+kd.fitBounds(fg.getBounds())
 ```
 
 ### document / Document
 
 ```ts
-const doc = kdraw.document().addTo(vp)
+const doc = kdraw.document()
+  .addTo(kd)
+
 // или createDocument([layer1, layer2])
 doc.addObject(kdraw.marker([0, 0]))
 doc.hasObject(obj)
@@ -574,7 +586,7 @@ const gj = kdraw.geoJSON(featureCollection, {
     radius: 6
   }),
   onEachFeature: (f, lyr) => lyr.bindPopup(String(f.properties?.name ?? '')),
-}).addTo(vp)
+}).addTo(kd)
 
 gj.addData(moreFeatures)
 gj.resetStyle()
@@ -609,7 +621,7 @@ const img = kdraw.imageOverlay(
     opacity: 0.8,
     interactive: true
   }
-).addTo(vp)
+).addTo(kd)
 
 img.setUrl('/plan2.png')
 img.setBounds([
@@ -633,11 +645,11 @@ img.getCenter()
 ## 7. Тайлы
 
 ```ts
-const tiles = kdraw.tileLayer('https://tile.example/{z}/{x}/{y}.png', {
+const tiles = kdraw.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
-}).addTo(vp)
+}).addTo(kd)
 
-tiles.setUrl('https://other/{z}/{x}/{y}.png')
+tiles.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png')
 tiles.redraw()
 tiles.setOpacity(0.9)
 tiles.bringToFront()
@@ -674,7 +686,7 @@ kdraw.viewport(el, {
 const labels = new kdraw.LabelText({
   collisionFlg: true
 })
-const vp = kdraw.viewport(el, {
+const kd = kdraw.viewport(el, {
   center: [0, 0],
   zoom: 0,
   crs: kdraw.CRS.Simple,
@@ -687,16 +699,16 @@ kdraw.polyline(xys, {
   textSize: 12,
   textAlign: 'center',
   textRotate: 0,
-}).addTo(vp)
+}).addTo(kd)
 
 const canvas = kdraw.canvas() // отдельный renderer; на схемах лучше общий LabelText
 kdraw.polyline(xys, {
   renderer: canvas
-}).addTo(vp)
+}).addTo(kd)
 
-const pins = new kdraw.CanvasMarker({ }).addTo(vp)
+const pins = new kdraw.CanvasMarker({ }).addTo(kd)
 
-const ruler = new kdraw.Ruler(vp, {
+const ruler = new kdraw.Ruler(kd, {
   getColor: () => '#392424'
 })
 ruler.show(true)
@@ -714,26 +726,26 @@ ruler.show(false)
 ```ts
 import { useTool, registerTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from 'kdraw'
 
-const draw = useTool(vp, drawPolylineTool({
+const draw = useTool(kd, drawPolylineTool({
   color: '#e11'
 }))
-registerTool(vp, drawPolygonTool()) // синоним useTool
-getTool(vp, 'draw-polyline')
-listTools(vp)
-releaseTool(vp, draw)
-releaseAllTools(vp)
+registerTool(kd, drawPolygonTool()) // синоним useTool
+getTool(kd, 'draw-polyline')
+listTools(kd)
+releaseTool(kd, draw)
+releaseAllTools(kd)
 
-const line = kdraw.polyline(xys).addTo(vp)
-useTool(line, vertexEditTool(vp))
+const line = kdraw.polyline(xys).addTo(kd)
+useTool(line, vertexEditTool(kd))
 ```
 
 ### editTools
 
 ```ts
-vp.editTools.startPolyline()
-vp.editTools.startPolygon()
-vp.editTools.startMarker()
-vp.editTools.stopDrawing()
+kd.editTools.startPolyline()
+kd.editTools.startPolygon()
+kd.editTools.startMarker()
+kd.editTools.stopDrawing()
 ```
 
 ### Editable на слое
@@ -750,14 +762,14 @@ line.editEnabled()
 ## 10. Контекстное меню
 
 ```ts
-const vp = kdraw.viewport(el, {
+const kd = kdraw.viewport(el, {
   center: [55.75, 37.61],
   zoom: 12,
   contextmenu: true,
   contextmenuItems: [
     {
       text: 'Маркер здесь',
-      callback: (e) => kdraw.marker(e.xy).addTo(vp),
+      callback: (e) => kdraw.marker(e.xy).addTo(kd),
     },
     {
       separator: true
@@ -769,8 +781,8 @@ const vp = kdraw.viewport(el, {
 })
 
 // показать в точке контейнера / скрыть
-vp.contextmenu?.showAt(containerPoint)
-vp.contextmenu?.hide()
+kd.contextmenu?.showAt(containerPoint)
+kd.contextmenu?.hide()
 ```
 
 ---
@@ -841,6 +853,66 @@ const mount = mountGraphScene(layers, {
   onNodeDragEnd: (id, pos) => {},
 })
 ```
+
+---
+
+## 12. Vue (kdraw-vue)
+
+```ts
+import { ref } from 'vue'
+import * as kdraw from 'kdraw'
+import { useKDraw, useKDrawPlane } from 'kdraw-vue'
+import 'kdraw/css'
+
+const el = ref<HTMLElement | null>(null)
+
+// Карта
+const { viewport } = useKDraw(el, {
+  center: [55.75, 37.61],
+  zoom: 12,
+  editable: true,
+  contextmenu: true,
+  onReady(kd) {
+    kdraw.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+    }).addTo(kd)
+  },
+})
+
+// Схема
+useKDrawPlane(el, {
+  center: {
+    x: 0,
+    y: 0
+  },
+  zoom: 0,
+  minZoom: -2,
+  maxZoom: 2,
+  renderer: new kdraw.LabelText({
+    collisionFlg: false
+  }),
+  onReady(kd) {
+    kdraw.polyline([[10, 10], [100, 100]]).addTo(kd)
+  },
+})
+
+viewport.value?.whenReady(() => {
+  viewport.value?.setZoom(14)
+})
+```
+
+```vue
+<template>
+  <div ref="el" />
+</template>
+```
+
+`useKDraw(container, options?)` -> `{ viewport }`  
+`useKDrawPlane(container, options?)` -> `{ viewport }`
+
+- создаёт viewport, когда `container` появляется в DOM
+- `remove()` / `destroyPlaneViewport` при unmount или `container = null`
+- `options.onReady(kd)` - после готовности (как `kd.whenReady`)
 
 ---
 

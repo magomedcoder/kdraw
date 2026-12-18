@@ -184,7 +184,16 @@ export class SceneObject extends Evented implements IEvented {
     if (!cm) {
       return
     }
-    const data = Util.extend({ relatedTarget: this }, e)
+    const data = {
+      type: e.type,
+      target: e.target,
+      sourceTarget: e.sourceTarget,
+      containerPoint: e.containerPoint,
+      layerPoint: e.layerPoint,
+      xy: e.xy,
+      originalEvent: e.originalEvent,
+      relatedTarget: this,
+    }
     const originalEvent = e.originalEvent as MouseEvent
     const pt = this._map!.mouseEventToContainerPoint(originalEvent)
     let insertBase: number | undefined

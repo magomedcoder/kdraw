@@ -5,14 +5,16 @@ export type AnyObject = Record<string, unknown>
  * Копирует свойства источников в dest и возвращает его.
  * Если dest нет - создаёт новый объект.
  * Через for...in, а не Object.keys - иначе при extend({}, Object.create(protoOptions)) (GeoJSON.resetStyle) теряются унаследованные stroke/opacity/fill/pane и path не рисуется.
- * @param dest 
- * @param sources 
- * @returns 
+ *
  */
 export function extend<T extends object>(dest?: T | null, ...sources: Array<object | null | undefined>): T {
   const out = (dest ?? ({} as T)) as T
   for (const src of sources) {
     if (src == null || typeof src !== 'object') {
+      continue
+    }
+
+    if (typeof Event !== 'undefined' && src instanceof Event) {
       continue
     }
 

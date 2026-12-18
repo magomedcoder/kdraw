@@ -5,6 +5,9 @@
   "description": "Библиотека интерактивных карт и схем - слои, объекты, геометрия и редактирование",
   "license": "",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "keywords": [
     "kdraw",
     "map",
@@ -16,9 +19,9 @@
     "geojson"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false && yarn workspace kdraw-vue typecheck",
+    "build": "tsc -p tsconfig.build.json && yarn workspace kdraw-vue build",
+    "prepare": "tsc -p tsconfig.build.json",
     "prepack": "npm run build"
   },
   "sideEffects": [

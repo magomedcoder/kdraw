@@ -21,7 +21,8 @@ import type { XYExpression } from '../surfaces/geo/xy'
 import type { PointExpression } from '../kernel/math/point'
 
 /**
- * Опции карты. Расширения продукта (edit, contextmenu) тоже кладут поля сюда
+ * Опции карты. 
+ * Расширения продукта (edit, contextmenu) тоже кладут поля сюда
  */
 export interface ViewportOptions {
   [key: string]: unknown
@@ -138,7 +139,7 @@ export class Viewport extends Evented {
     this._readyForInitHooks = true
     this.callInitHooks()
 
-    this._zoomAnimated = !!(DomUtil.TRANSITION && !Browser.mobileOpera && this.options.zoomAnimation)
+    this._zoomAnimated = !!(DomUtil.TRANSITION && this.options.zoomAnimation)
 
     // один transitionend на proxy = конец zoom-анимации для всех слоёв
     if (this._zoomAnimated) {
@@ -1256,7 +1257,7 @@ export class Viewport extends Evented {
     let targets: any[] = []
     let target: any
     let isHover = type === 'mouseout' || type === 'mouseover'
-    let src = e.target || e.srcElement
+    let src = e.target
     let dragging = false
 
     while (src) {
@@ -1298,7 +1299,7 @@ export class Viewport extends Evented {
   }
 
   _handleDOMEvent(e?: any) {
-    const el = (e.target || e.srcElement)
+    const el = e.target
     if (!this._loaded || (el?.nodeType === 1 && areEventsDisabled(el as HTMLElement)) || e.type === 'click' && this._isClickDisabled(el)) {
       return
     }
@@ -1314,10 +1315,26 @@ export class Viewport extends Evented {
   }
 
   _fireDOMEvent(e?: any, type?: any, canvasTargets?: any) {
+    const domEvent = e?.originalEvent instanceof Event ? e.originalEvent : e
+
     if (e.type === 'click') {
-      const synth: any = Util.extend({}, e)
-      synth.type = 'preclick'
-      this._fireDOMEvent(synth, synth.type, canvasTargets)
+      const synth = {
+        type: 'preclick',
+        target: domEvent.target,
+        clientX: domEvent.clientX,
+        clientY: domEvent.clientY,
+        screenX: domEvent.screenX,
+        screenY: domEvent.screenY,
+        altKey: domEvent.altKey,
+        ctrlKey: domEvent.ctrlKey,
+        metaKey: domEvent.metaKey,
+        shiftKey: domEvent.shiftKey,
+        button: domEvent.button,
+        buttons: domEvent.buttons,
+        detail: domEvent.detail,
+        originalEvent: domEvent,
+      }
+      this._fireDOMEvent(synth, 'preclick', canvasTargets)
     }
 
     let targets = this._findEventTargets(e, type)
@@ -1337,12 +1354,12 @@ export class Viewport extends Evented {
     }
 
     if (type === 'contextmenu') {
-      DomEvent.preventDefault(e)
+      DomEvent.preventDefault(domEvent)
     }
 
     const target = targets[0]
     const data: any = {
-      originalEvent: e
+      originalEvent: domEvent,
     }
 
     if (e.type !== 'keypress' && e.type !== 'keydown' && e.type !== 'keyup') {

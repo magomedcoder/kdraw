@@ -1,0 +1,47 @@
+{
+  "name": "kdraw-vue",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vue 3 адаптер для KDraw",
+  "license": "",
+  "type": "module",
+  "keywords": [
+    "kdraw",
+    "vue",
+    "map",
+    "schema"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "prepack": "npm run build"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "kdraw": "0.1.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "kdraw": "link:../..",
+    "typescript": "~5.9.0",
+    "vue": "^3.5.47"
+  }
+}

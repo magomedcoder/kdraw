@@ -75,7 +75,7 @@ export class BoxZoom extends Handler {
   }
 
   _onMouseDown(e: MouseEvent) {
-    if (!e.shiftKey || ((e.which !== 1) && (e.button !== 1))) {
+    if (!e.shiftKey || e.button !== 0) {
       return false
     }
 
@@ -135,7 +135,7 @@ export class BoxZoom extends Handler {
   }
 
   _onMouseUp(e: MouseEvent) {
-    if ((e.which !== 1) && (e.button !== 1)) {
+    if (e.button !== 0) {
       return
     }
 
@@ -156,7 +156,7 @@ export class BoxZoom extends Handler {
   }
 
   _onKeyDown(e: KeyboardEvent) {
-    if (e.keyCode === 27) {
+    if (e.key === 'Escape') {
       this._finish()
       this._clearDeferredResetState()
       this._resetState()

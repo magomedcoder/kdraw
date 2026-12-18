@@ -15,26 +15,26 @@ Viewport.mergeOptions({
 export interface KeyboardHandler extends HandlerInstance {
   _map: ViewportInstance
   _focused?: boolean
-  _panKeys: Record<number, [number, number]>
-  _zoomKeys: Record<number, number>
-  keyCodes: Record<string, number[]>
+  _panKeys: Record<string, [number, number]>
+  _zoomKeys: Record<string, number>
+  keys: Record<string, string[]>
 }
 
-const KEYBOARD_KEY_CODES: Record<string, number[]> = {
-  left: [37],
-  right: [39],
-  down: [40],
-  up: [38],
-  zoomIn: [187, 107, 61, 171],
-  zoomOut: [189, 109, 54, 173]
+const KEYBOARD_KEYS: Record<string, string[]> = {
+  left: ['ArrowLeft'],
+  right: ['ArrowRight'],
+  down: ['ArrowDown'],
+  up: ['ArrowUp'],
+  zoomIn: ['+', '=', 'Add'],
+  zoomOut: ['-', 'Subtract'],
 }
 
 export class Keyboard extends Handler {
   declare _map: ViewportInstance
   declare _focused?: boolean
-  declare _panKeys: Record<number, [number, number]>
-  declare _zoomKeys: Record<number, number>
-  declare keyCodes: Record<string, number[]>
+  declare _panKeys: Record<string, [number, number]>
+  declare _zoomKeys: Record<string, number>
+  declare keys: Record<string, string[]>
 
   constructor(map: ViewportInstance) {
     super(map)
@@ -103,8 +103,8 @@ export class Keyboard extends Handler {
   }
 
   _setPanDelta(panDelta: number) {
-    const keys = this._panKeys = {} as Record<number, [number, number]>
-    const codes = this.keyCodes
+    const keys = this._panKeys = {} as Record<string, [number, number]>
+    const codes = this.keys
     let i, len
 
     for (i = 0, len = codes.left.length; i < len; i++) {
@@ -125,8 +125,8 @@ export class Keyboard extends Handler {
   }
 
   _setZoomDelta(zoomDelta: number) {
-    const keys = this._zoomKeys = {} as Record<number, number>
-    const codes = this.keyCodes
+    const keys = this._zoomKeys = {} as Record<string, number>
+    const codes = this.keys
     let i, len
 
     for (i = 0, len = codes.zoomIn.length; i < len; i++) {
@@ -151,7 +151,7 @@ export class Keyboard extends Handler {
       return
     }
 
-    const key = e.keyCode
+    const key = e.key
     const map = this._map
     let offset
 
@@ -175,7 +175,7 @@ export class Keyboard extends Handler {
       }
     } else if (key in this._zoomKeys) {
       map.setZoom(map.getZoom() + (e.shiftKey ? 3 : 1) * this._zoomKeys[key])
-    } else if (key === 27 && map._popup && map._popup.options?.closeOnEscapeKey) {
+    } else if (key === 'Escape' && map._popup && map._popup.options?.closeOnEscapeKey) {
       map.closePopup()
     } else {
       return
@@ -185,7 +185,7 @@ export class Keyboard extends Handler {
   }
 }
 
-Keyboard.prototype.keyCodes = KEYBOARD_KEY_CODES
+Keyboard.prototype.keys = KEYBOARD_KEYS
 
 /**
  * Обработчик навигации с клавиатуры

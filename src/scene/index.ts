@@ -20,7 +20,9 @@ export { GeoJSON, geoJSON, geometryToLayer, coordsToXY, coordsToXYs, xyToCoords,
 export { DivOverlay } from './div-overlay'
 export { Popup, popup } from './popup'
 export { Tooltip, tooltip } from './tooltip'
-import './layer-overlays'
+import { installLayerOverlays } from './layer-overlays'
+installLayerOverlays()
+export { installLayerOverlays }
 export * from '../geometry-model/marker/index'
 export * from '../surfaces/geo/tile/index'
 export * from '../render/index'

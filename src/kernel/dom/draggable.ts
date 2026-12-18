@@ -95,7 +95,7 @@ export class Draggable extends Evented {
       return
     }
 
-    if (Draggable._dragging || e.shiftKey || ((e.which !== 1) && (e.button !== 1) && !e.touches)) {
+    if (Draggable._dragging || e.shiftKey || (!e.touches && e.button !== 0)) {
       return
     }
     Draggable._dragging = this

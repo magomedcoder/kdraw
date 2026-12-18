@@ -258,10 +258,8 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     }
   }
 
-  _onKeyDown(e: any) {
-    const key = e.keyCode
-    // клавиша ESC
-    if (key === 27) {
+  _onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
       this._hide()
     }
   }

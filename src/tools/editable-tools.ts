@@ -210,7 +210,7 @@ export class Editable extends Evented {
   }
 
   onMousedown(e: EditableEvent) {
-    if (!e.originalEvent || e.originalEvent.which != 1) {
+    if (!e.originalEvent || e.originalEvent.button !== 0) {
       return
     }
     this._mouseDown = e

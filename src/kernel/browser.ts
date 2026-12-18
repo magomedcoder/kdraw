@@ -1,54 +1,55 @@
-
-function userAgentContains(str: string): boolean {
-  return navigator.userAgent.toLowerCase().includes(str)
-}
-
 export interface BrowserFlags {
-  chrome: boolean
-  safari: boolean
-  mobile: boolean
-  mobileOpera: boolean // Мобильный Opera (отключает zoom-анимацию)
   pointer: boolean // Поддержка Pointer Events
   touch: boolean // Доступны touch- или pointer-события
-  touchNative: boolean // Touch Events API
+  touchNative: boolean // Touch Events / maxTouchPoints
   retina: boolean // Экраны с высокой плотностью / масштабирование
-  mac: boolean
-  linux: boolean
+  mobile: boolean
+  safari: boolean // CSS / tap-hold
 }
 
-const opera = userAgentContains('opera') || userAgentContains('opr/')
+type NavigatorUAData = {
+  mobile?: boolean
+}
 
-const chrome = userAgentContains('chrome')
+type SafariWindow = Window & {
+  safari?: unknown
+  chrome?: unknown
+}
 
-const safari = !chrome && userAgentContains('safari')
+function getUAData(): NavigatorUAData | undefined {
+  return (navigator as Navigator & { userAgentData?: NavigatorUAData }).userAgentData
+}
 
-const mobile = typeof orientation !== 'undefined' || userAgentContains('mobile')
+function coarsePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+}
 
-const mobileOpera = mobile && opera
+function noHover(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
+}
+
+const uaData = typeof navigator !== 'undefined' ? getUAData() : undefined
+const win = typeof window !== 'undefined' ? (window as SafariWindow) : undefined
 
 const pointer = typeof PointerEvent !== 'undefined'
 
-const touchNative = 'ontouchstart' in window || typeof TouchEvent !== 'undefined'
+const touchNative = !!win && ('ontouchstart' in win || (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0))
 
 const touch = touchNative || pointer
 
-const retina = (window.devicePixelRatio || 1) > 1
+const retina = !!win && (win.devicePixelRatio || 1) > 1
 
-const mac = navigator.platform.startsWith('Mac')
+const mobile = uaData?.mobile === true || (coarsePointer() && (noHover() || touchNative))
 
-const linux = navigator.platform.startsWith('Linux')
+const safari = !!win && !win.chrome && (typeof win.safari !== 'undefined' || 'GestureEvent' in win)
 
 const Browser: BrowserFlags = {
-  chrome,
-  safari,
-  mobile,
-  mobileOpera,
   pointer,
   touch,
   touchNative,
   retina,
-  mac,
-  linux
+  mobile,
+  safari,
 }
 
 export default Browser

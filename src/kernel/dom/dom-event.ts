@@ -110,7 +110,7 @@ function addOne(obj: DomEventTarget, type: string, fn: DomEventHandler, context?
   } else if (Browser.touch && (type === 'dblclick')) {
     // В _kdraw_events храним DoubleTapHandlers (см. removeOne)
     handler = addDoubleTapListener(obj as HTMLElement, handler) as unknown as DomEventHandler
-  } else if (type === 'touchstart' || type === 'touchmove' || type === 'wheel' || type === 'mousewheel') {
+  } else if (type === 'touchstart' || type === 'touchmove' || type === 'wheel') {
     obj.addEventListener(mouseSubst[type] || type, handler, { passive: false })
   } else if (type === 'mouseenter' || type === 'mouseleave') {
     handler = function(e: any) {
@@ -168,7 +168,12 @@ export function disableClickPropagation(el: DomEventTarget): typeof DomEventName
 }
 
 export function preventDefault(e: any): typeof DomEventNamespace {
-  e.preventDefault()
+  const oe = e?.originalEvent
+  if (oe && typeof oe.preventDefault === 'function') {
+    oe.preventDefault()
+  } else if (typeof e?.preventDefault === 'function') {
+    e.preventDefault()
+  }
   return DomEventNamespace
 }
 
@@ -194,7 +199,7 @@ export function getMousePosition(e: MouseEvent, container?: HTMLElement | null):
   return new Point((e.clientX - offset.left) / scale.x - container.clientLeft, (e.clientY - offset.top) / scale.y - container.clientTop)
 }
 
-const wheelPxFactor = (Browser.linux && Browser.chrome) ? window.devicePixelRatio : Browser.mac ? window.devicePixelRatio * 3 : window.devicePixelRatio > 0 ? 2 * window.devicePixelRatio : 1
+const wheelPxFactor = window.devicePixelRatio > 0 ? 2 * window.devicePixelRatio : 1
 export function getWheelDelta(e: WheelEvent): number {
   if (e.deltaY && e.deltaMode === 0) {
     return -e.deltaY / wheelPxFactor // пиксели

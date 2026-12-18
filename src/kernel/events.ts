@@ -254,10 +254,17 @@ export class Evented extends Class {
     for (const id in this._eventParents) {
       this._eventParents[id].fire(
         e.type,
-        Util.extend({ 
+        {
+          type: e.type,
+          target: e.target,
+          sourceTarget: e.sourceTarget,
+          containerPoint: e.containerPoint,
+          layerPoint: e.layerPoint,
+          xy: e.xy,
+          originalEvent: e.originalEvent,
           layer: e.target,
-          propagatedFrom: e.target
-        }, e),
+          propagatedFrom: e.target,
+        },
         true
       )
     }

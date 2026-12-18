@@ -126,7 +126,7 @@ SceneObject.prototype._movePopup = function(this: SceneObject, e: any) {
 }
 
 SceneObject.prototype._onKeyPress = function(this: SceneObject, e: any) {
-  if (e.originalEvent.keyCode === 13) {
+  if (e.originalEvent?.key === 'Enter') {
     this._openPopup(e)
   }
 }
@@ -298,4 +298,12 @@ SceneObject.prototype._moveTooltip = function(this: SceneObject, e: any) {
     xy = this._map!.layerPointToXY(layerPoint)
   }
   this._tooltip!.setXY(xy)
+}
+
+/**
+ * Явный якорь для бандлеров: без export Vite/esbuild выкидывает этот side-effect модуль
+ * @returns
+ */
+export function installLayerOverlays(): true {
+  return true
 }
