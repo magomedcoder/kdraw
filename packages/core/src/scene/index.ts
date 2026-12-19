@@ -11,7 +11,7 @@ export type { UiOverlayOptions } from './ui-overlay'
 export type { GeoJSONOptions } from './geo-json'
 export { LayerGroup, layerGroup } from './layer-group'
 export { FeatureGroup, featureGroup } from './feature-group'
-export { Document, createDocument, document } from './document'
+export { Document, createDocument } from './document'
 export type { DocumentOptions } from './document'
 export { ImageOverlay, imageOverlay } from './image-overlay'
 export type { ImageOverlayOptions, ImageOverlayConstructor } from './image-overlay'
@@ -19,9 +19,6 @@ export { GeoJSON, geoJSON, geometryToLayer, coordsToXY, coordsToXYs, xyToCoords,
 export { UiOverlay } from './ui-overlay'
 export { Popup, popup } from './popup'
 export { Tooltip, tooltip } from './tooltip'
-import { installLayerOverlays } from './layer-overlays'
-installLayerOverlays()
-export { installLayerOverlays }
 export * from '../surfaces/geo/tile/index'
 export * from '../render/index'
 export * from '../geometry-model/index'

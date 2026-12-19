@@ -6,7 +6,7 @@ import { Bounds } from '../kernel/math/bounds'
 export interface RendererOptions extends SceneObjectOptions {
   padding?: number
   tolerance?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export interface Renderer extends SceneObject {
@@ -148,7 +148,9 @@ export class Renderer extends SceneObject {
   _bringToBack(_layer: Path): void {}
 }
 
-Renderer.prototype.options = Util.extend({}, SceneObject.prototype.options, {
+Renderer.defaultOptions = {
+  ...(SceneObject.defaultOptions ?? {}),
+  
   pane: 'overlayPane',
   padding: 0.1
-})
+}

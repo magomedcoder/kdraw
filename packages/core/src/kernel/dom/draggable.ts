@@ -2,10 +2,11 @@ import { Evented } from '../events'
 import Browser from '../browser'
 import * as DomEvent from './dom-event'
 import * as DomUtil from './dom-util'
+import { syncAllContainerChrome } from './shell-style'
 import * as Util from '../util'
 import { Point } from '../math/point'
 
-export interface DraggableOptions {
+export interface DraggableOptions extends Util.AnyObject {
   clickTolerance?: number
 }
 
@@ -173,6 +174,7 @@ export class Draggable extends Evented {
       this.fire('dragstart')
       this._moved = true
       DomUtil.addClass(document.body, 'kdraw-dragging')
+      syncAllContainerChrome()
     }
 
     this._newPos = this._startPos!.add(offset)
@@ -197,6 +199,7 @@ export class Draggable extends Evented {
 
   finishDrag(noInertia?: boolean): void {
     DomUtil.removeClass(document.body, 'kdraw-dragging')
+    syncAllContainerChrome()
 
     DomEvent.off(document, 'mousemove touchmove', this._onMove, this)
     DomEvent.off(document, 'mouseup touchend touchcancel', this._onUp, this)

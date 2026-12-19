@@ -1,6 +1,7 @@
 import { UiOverlay, type UiOverlayOptions } from './ui-overlay'
 import { toPoint } from '../kernel/math/point'
-import { type SceneObject, type SceneViewport } from './object'
+import { setTooltipClass, type SceneObject, type SceneViewport } from './object'
+import { XY, type XYExpression } from '../surfaces/geo/xy'
 import * as Util from '../kernel/util'
 import { getCanvasUi, type CanvasUiDirection } from '../render/canvas-ui'
 import { overlayContentToPlainText } from './overlay-content'
@@ -72,7 +73,8 @@ export class Tooltip extends UiOverlay {
   }
 
   _getAnchor () {
-    return toPoint(this._source && this._source._getTooltipAnchor && !this.options.sticky ? this._source._getTooltipAnchor() : [0, 0])
+    const src = this._source as (import('./object').SceneObject & { _getTooltipAnchor?: () => import('../kernel/math/point').PointExpression }) | undefined
+    return toPoint(src && src._getTooltipAnchor && !this.options.sticky ? src._getTooltipAnchor() : [0, 0])
   }
 
   private _syncCanvasTip = () => {
@@ -91,18 +93,21 @@ export class Tooltip extends UiOverlay {
   }
 }
 
-Tooltip.mergeOptions({
+Tooltip.defaultOptions = {
+  ...(Tooltip.defaultOptions ?? {}),
   offset: [0, 0],
   direction: 'auto',
   permanent: false,
   sticky: false,
   opacity: 0.9
-})
 
-export function tooltip (options?: TooltipOptions | any, source?: SceneObject): Tooltip
-
-export function tooltip (xy: any, options?: TooltipOptions): Tooltip
-
-export function tooltip (options?: any, source?: any): Tooltip {
-  return new Tooltip(options, source)
 }
+
+export function tooltip (a?: TooltipOptions | XYExpression, b?: TooltipOptions | SceneObject): Tooltip {
+  if (a && (a instanceof XY || Util.isArray(a))) {
+    return new Tooltip(a, b as unknown as SceneObject)
+  }
+  return new Tooltip(a, b as SceneObject | undefined)
+}
+
+setTooltipClass(Tooltip)

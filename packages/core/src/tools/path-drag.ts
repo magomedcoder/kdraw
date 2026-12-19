@@ -1,15 +1,16 @@
 import { Handler } from '../kernel/handler'
 import { Draggable } from '../kernel/dom/draggable'
 import { Point, toPoint } from '../kernel/math/point'
-import { toXY } from '../surfaces/geo/xy'
+import { toXY, type XY, type XYExpression } from '../surfaces/geo/xy'
 import { XYBounds } from '../surfaces/geo/xy-bounds'
-import { Path } from '../geometry-model/path'
+import { Path, setPathDragInstaller } from '../geometry-model/path'
 import { getWorldCompositor } from '../render/compositor'
+import type { KdrawEvent } from '../kernel/events'
 import type { KdrawPathDragHandler } from '../types'
 
 /**
  * Перетаскивание Path для векторных слоёв (polyline/polygon/circle).
- * Модуль с побочными эффектами: регистрирует Path.dragging и eachXY.
+ * Подключается через installPathDrag / setPathDragInstaller (Path constructor).
  */
 
 export interface PathDragHandler extends Handler, KdrawPathDragHandler {
@@ -40,9 +41,17 @@ class PathDraggable extends Draggable {
   }
 
   override _onDown = (e: MouseEvent & TouchEvent): void => {
+    const map = this._path._map
+    if (!map) {
+      return
+    }
+
     const first = e.touches ? e.touches[0] : e
     this._startPoint = new Point(first.clientX, first.clientY)
-    if (this._canvas && !this._path._containsPoint(this._path._map!.mouseEventToLayerPoint(first))) {
+    const path = this._path as InstanceType<typeof Path> & {
+      _containsPoint?: (p: Point) => boolean
+    }
+    if (this._canvas && path._containsPoint && !path._containsPoint(map.mouseEventToLayerPoint(first as MouseEvent))) {
       return
     }
     this._handleDown(e)
@@ -57,7 +66,7 @@ export class PathDrag extends Handler {
   declare _mapDraggingWasEnabled?: boolean
 
   constructor(path: InstanceType<typeof Path>) {
-    super()
+    super(path._map!)
     this._path = path
   }
 
@@ -69,7 +78,17 @@ export class PathDrag extends Handler {
     }
   }
 
+  override enable(): this {
+    if (!this._path._map) {
+      return this
+    }
+    return super.enable()
+  }
+
   addHooks() {
+    if (!this._path._map) {
+      return
+    }
     if (!this._draggable) {
       this._draggable = new PathDraggable(this._path)
     }
@@ -77,7 +96,7 @@ export class PathDrag extends Handler {
   }
 
   removeHooks() {
-    this._draggable!.off(this.getEvents(), this).disable()
+    this._draggable?.off(this.getEvents(), this).disable()
   }
 
   moved() {
@@ -96,17 +115,18 @@ export class PathDrag extends Handler {
     this._path.closePopup().fire('movestart').fire('dragstart')
   }
 
-  _onDrag(e: any) {
+  _onDrag(e: KdrawEvent) {
     let path
     let newPoint
     let xy
     try {
       path = this._path
-      const event = (e.originalEvent.touches && e.originalEvent.touches.length === 1
-        ? e.originalEvent.touches[0]
-        : e.originalEvent)
+      const originalEvent = e.originalEvent as MouseEvent | TouchEvent
+      const event = (('touches' in originalEvent && originalEvent.touches && originalEvent.touches.length === 1
+        ? originalEvent.touches[0]
+        : originalEvent) as MouseEvent | Touch)
       newPoint = toPoint(event.clientX, event.clientY)
-      xy = path._map!.mouseEventToXY(event)
+      xy = path._map!.mouseEventToXY(event as MouseEvent)
     } catch (err) {
       this._path.fire('dragerror', { error: err, originalEvent: e })
       return false
@@ -121,12 +141,17 @@ export class PathDrag extends Handler {
     e.xy = xy
     e.offset = this._offset
     path!.fire('drag', e)
-    e.xy = this._path.getCenter ? this._path.getCenter() : this._path.getXY()
+    const pathLoc = this._path as InstanceType<typeof Path> & {
+      getCenter?: () => ReturnType<typeof toXY>
+      getXY?: () => ReturnType<typeof toXY>
+    }
+    e.xy = pathLoc.getCenter ? pathLoc.getCenter() : pathLoc.getXY?.()
     path!.fire('move', e)
   }
 
-  _onDragEnd(e: any) {
-    if (this._path._bounds) {
+  _onDragEnd(e: KdrawEvent) {
+    const pathWithBounds = this._path as InstanceType<typeof Path> & { _bounds?: XYBounds }
+    if (pathWithBounds._bounds) {
       this.resetBounds()
     }
     this._path.fire('moveend').fire('dragend', e)
@@ -136,12 +161,12 @@ export class PathDrag extends Handler {
     this._mapDraggingWasEnabled = false
   }
 
-  xyToLayerPoint(xy: any) {
+  xyToLayerPoint(xy: XYExpression) {
     const projectedPoint = this._path._map!.project(toXY(xy))
     return projectedPoint._subtract(this._path._map!.getPixelOrigin()!)
   }
 
-  updateXY(xy: any) {
+  updateXY(xy: XY) {
     const oldPoint = this.xyToLayerPoint(xy)
     oldPoint._add(this._offset!)
     const newXY = this._path._map!.layerPointToXY(oldPoint)
@@ -150,18 +175,32 @@ export class PathDrag extends Handler {
   }
 
   resetBounds() {
-    this._path._bounds = new XYBounds([])
-    this._path.eachXY(function(this: PathDrag, xy: any) {
-      this._path._bounds!.extend(xy)
+    const pathWithBounds = this._path as InstanceType<typeof Path> & { _bounds?: XYBounds }
+    pathWithBounds._bounds = new XYBounds([])
+    this._path.eachXY(function(this: PathDrag, xy) {
+      pathWithBounds._bounds!.extend(xy)
     }, this)
   }
 }
 
-Path.addInitHook(function(this: Path & { dragging?: PathDrag }) {
-  this.dragging = new PathDrag(this)
-  this.once('add', () => {
-    if (this.options.draggable) {
-      this.dragging!.enable()
+/**
+ * Подключает PathDrag к экземпляру Path
+ * @param path 
+ * @returns 
+ */
+export function installPathDrag(path: Path & { dragging?: PathDrag }): void {
+  if (path.dragging) {
+    return
+  }
+  path.dragging = new PathDrag(path)
+  path.on('add', () => {
+    if (path.options.draggable) {
+      path.dragging!.enable()
     }
   })
-})
+  path.on('remove', () => {
+    path.dragging?.disable()
+  })
+}
+
+setPathDragInstaller(installPathDrag as (path: Path) => void)

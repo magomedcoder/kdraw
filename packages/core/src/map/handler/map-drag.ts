@@ -2,9 +2,11 @@ import { Viewport, type Viewport as ViewportInstance } from '../../scene/viewpor
 import { Handler, type Handler as HandlerInstance } from '../../kernel/handler'
 import { Draggable } from '../../kernel/dom/draggable'
 import type { Point } from '../../kernel/math/point'
+import type { KdrawEvent } from '../../kernel/events'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
-import { toXYBounds as xyBounds } from '../../surfaces/geo/xy-bounds'
+import { syncContainerChrome } from '../../kernel/dom/shell-style'
+import { toXYBounds } from '../../surfaces/geo/xy-bounds'
 import { toBounds } from '../../kernel/math/bounds'
 
 /**
@@ -40,16 +42,6 @@ import { toBounds } from '../../kernel/math/bounds'
  * -- 0.0 - выход за границы на обычной скорости, большие значения замедляют движение за границей, 1.0 полностью запрещает выход
  */
 
-Viewport.mergeOptions({
-  dragging: true,
-  inertia: true,
-  inertiaDeceleration: 3400,
-  inertiaMaxSpeed: Infinity,
-  easeLinearity: 0.2,
-  worldCopyJump: false,
-  maxBoundsViscosity: 0.0
-})
-
 /**
  * Draggable карты: pointer на container, позиция - pan offset viewport (без DOM-transform).
  * predrag (viscosity / worldCopyJump) правит _newPos до применения, как раньше для pane.
@@ -80,7 +72,10 @@ export interface DragHandler extends HandlerInstance {
   _draggable?: Draggable
   _positions: Point[]
   _times: number[]
-  _offsetLimit?: any
+  _offsetLimit?: {
+    min: Point
+    max: Point
+  } | null
   _viscosity?: number
   _initialWorldOffset?: number
   _worldWidth?: number
@@ -90,12 +85,19 @@ export interface DragHandler extends HandlerInstance {
   moving(): boolean
 }
 
+type MapDragEvent = KdrawEvent & {
+  noInertia?: boolean
+}
+
 export class Drag extends Handler {
   declare _map: ViewportInstance
   declare _draggable?: Draggable
   declare _positions: Point[]
   declare _times: number[]
-  declare _offsetLimit?: any
+  declare _offsetLimit?: {
+    min: Point
+    max: Point
+  } | null
   declare _viscosity?: number
   declare _initialWorldOffset?: number
   declare _worldWidth?: number
@@ -123,6 +125,7 @@ export class Drag extends Handler {
       }
     }
     DomUtil.addClass(this._map._container, 'kdraw-grab kdraw-touch-drag')
+    syncContainerChrome(this._map._container)
     this._draggable!.enable()
     this._positions = []
     this._times = []
@@ -131,6 +134,7 @@ export class Drag extends Handler {
   removeHooks() {
     DomUtil.removeClass(this._map._container, 'kdraw-grab')
     DomUtil.removeClass(this._map._container, 'kdraw-touch-drag')
+    syncContainerChrome(this._map._container)
     this._draggable!.disable()
   }
 
@@ -147,12 +151,15 @@ export class Drag extends Handler {
 
     map._stop()
     if (this._map.options.maxBounds && this._map.options.maxBoundsViscosity) {
-      const bounds = xyBounds(this._map.options.maxBounds!)
+      const bounds = toXYBounds(this._map.options.maxBounds!)
 
       this._offsetLimit = toBounds(
         this._map.xyToContainerPoint(bounds.getNorthWest()).multiplyBy(-1),
         this._map.xyToContainerPoint(bounds.getSouthEast()).multiplyBy(-1).add(this._map.getSize())
-      )
+      ) as {
+        min: Point
+        max: Point
+      }
 
       this._viscosity = Math.min(1.0, Math.max(0.0, this._map.options.maxBoundsViscosity as number))
     } else {
@@ -167,7 +174,7 @@ export class Drag extends Handler {
     }
   }
 
-  _onDrag(e: any) {
+  _onDrag(e: KdrawEvent) {
     if (this._map.options.inertia) {
       const time = this._lastTime = +new Date()
       const pos = this._lastPos = ((this._draggable!._absPos || this._draggable!._newPos) as Point)!
@@ -240,7 +247,7 @@ export class Drag extends Handler {
     this._draggable!._newPos!.x = newX
   }
 
-  _onDragEnd(e: any) {
+  _onDragEnd(e: MapDragEvent) {
     const map = this._map
     const { options } = map
     const noInertia = !options.inertia || e.noInertia || this._times.length < 2
@@ -286,4 +293,3 @@ export class Drag extends Handler {
 /**
  * Обработчик перетаскивания карты (мышь и касание)
  */
-Viewport.addInitHook('addHandler', 'dragging', Drag)

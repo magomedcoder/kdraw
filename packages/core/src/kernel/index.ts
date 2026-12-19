@@ -10,7 +10,7 @@ export type { Evented as EventedInstance, EventedConstructor, KdrawEvent, KdrawE
 export { Handler } from './handler'
 export type { Handler as HandlerInstance, HandlerConstructor } from './handler'
 export { Util }
-export { extend, bind, stamp, setOptions } from './util'
+export { extend, bind, stamp, setOptions, collectDefaultOptions } from './util'
 export type { AnyObject, OptionsHolder, Stamped } from './util'
 export * from './dom/index'
 export * from './math/index'

@@ -4,7 +4,7 @@ import { XYBounds } from '../surfaces/geo/xy-bounds'
 import { type PathOptions } from '../geometry-model/path'
 
 export interface FeatureGroupOptions extends LayerGroupOptions {
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export interface FeatureGroup extends LayerGroup {
@@ -80,8 +80,11 @@ export class FeatureGroup extends LayerGroup {
     const bounds = new XYBounds([])
 
     for (const id in this._layers) {
-      const layer = this._layers[id]
-      bounds.extend(layer.getBounds ? layer.getBounds() : layer.getXY())
+      const layer = this._layers[id] as SceneObject & {
+        getBounds?: () => XYBounds
+        getXY?: () => import('../surfaces/geo/xy').XY
+      }
+      bounds.extend(layer.getBounds ? layer.getBounds() : layer.getXY!())
     }
     return bounds
   }

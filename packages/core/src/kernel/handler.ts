@@ -1,9 +1,12 @@
-import { Class, type ClassConstructor } from './class'
+import { Class } from './class'
+import type { AnyObject } from './util'
 import type { Viewport } from '../scene/viewport'
 
-export interface HandlerConstructor extends ClassConstructor<Handler> {
-  new (map?: Viewport): Handler
+export interface HandlerConstructor {
+  new (map: Viewport): Handler
   addTo(map: Viewport, name: string): HandlerConstructor
+  prototype: Handler
+  defaultOptions?: AnyObject
 }
 
 /**
@@ -18,9 +21,9 @@ export class Handler extends Class {
     return this
   }
 
-  constructor(map?: Viewport) {
+  constructor(map: Viewport) {
     super()
-    this._map = map as Viewport
+    this._map = map
     this._enabled = false
   }
 

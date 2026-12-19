@@ -51,6 +51,7 @@ export interface KdrawContextMenuHandler {
   setDisabled(item: KdrawContextMenuItemRef, disabled: boolean): void
   isVisible(): boolean
   revealRefreshItemFirst(): number
+  createItems(): void // Пересобрать пункты из map.options.contextmenuItems
 }
 
 export interface KdrawLayerContextMenuOptions {
@@ -65,4 +66,5 @@ export interface KdrawLayerWithContextMenu {
   addContextMenuItem(item: KdrawContextMenuItem): void
   removeContextMenuItemWithIndex(index: number): void
   replaceContextMenuItem(item: KdrawContextMenuItem): void
+  initContextMenu(): void
 }

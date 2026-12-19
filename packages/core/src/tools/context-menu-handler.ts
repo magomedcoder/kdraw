@@ -6,6 +6,7 @@ import { XY } from '../surfaces/geo/xy'
 import { toPoint } from '../kernel/math/point'
 import { Viewport } from '../scene/viewport'
 import { getCanvasUi, type CanvasUiMenuItem } from '../render/canvas-ui'
+import type { KdrawEvent } from '../kernel/events'
 import type { KdrawContextMenuHandler, KdrawContextMenuItem, KdrawContextMenuEventData, KdrawContextMenuItemRef } from '../types'
 
 export type ContextMenuItemOptions = KdrawContextMenuItem
@@ -26,7 +27,7 @@ export interface ViewportContextMenuHandler extends Handler, KdrawContextMenuHan
 }
 
 export interface ContextMenu extends ViewportContextMenuHandler {
-  _createItems(): void
+  createItems(): void
 }
 
 let _nextItemId = 1
@@ -51,7 +52,7 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     super(map)
     this._visible = false
     this._width = map.options.contextmenuWidth
-    this._createItems()
+    this.createItems()
   }
 
   addHooks() {
@@ -84,29 +85,29 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     getCanvasUi(this._map).setMenu(null)
   }
 
-  showAt(point: any, data: any) {
+  showAt(point: XY | { x: number; y: number }, data?: ContextMenuShowData) {
     if (point instanceof XY) {
       point = this._map.xyToContainerPoint(point)
     }
-    this._showAtPoint(point, data)
+    this._showAtPoint(point, data ?? {})
   }
 
   hide() {
     this._hide()
   }
 
-  addItem(options: any, index?: any): KdrawContextMenuItemRef {
+  addItem(options: KdrawContextMenuItem | '-', index?: number): KdrawContextMenuItemRef {
     return this.insertItem(options, index)
   }
 
-  insertItem(options: any, index: any): KdrawContextMenuItemRef {
-    index = index !== undefined ? index : this._items.length
+  insertItem(options: KdrawContextMenuItem | '-', index?: number): KdrawContextMenuItemRef {
+    const at = index !== undefined ? index : this._items.length
     const entry = this._makeEntry(options)
-    this._items.splice(index, 0, entry)
+    this._items.splice(at, 0, entry)
     this._map.fire('contextmenu.additem', {
       contextmenu: this,
       item: entry.id,
-      index
+      index: at
     })
     if (this._visible) this._syncUi()
     return entry.id
@@ -180,7 +181,10 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     return this._visible
   }
 
-  _createItems() {
+  /**
+   * Пересобирает пункты меню из map.options.contextmenuItems
+   */
+  createItems() {
     this._items = []
     const itemOptions = this._map.options.contextmenuItems || []
     for (let i = 0, l = itemOptions.length; i < l; i++) {
@@ -191,8 +195,8 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     }
   }
 
-  private _makeEntry(options: any): MenuEntry {
-    const opts: KdrawContextMenuItem = (options === '-' || options?.separator)
+  private _makeEntry(options: KdrawContextMenuItem | '-'): MenuEntry {
+    const opts: KdrawContextMenuItem = options === '-' || (typeof options === 'object' && options.separator)
       ? { separator: true }
       : { ...options }
     return {
@@ -204,11 +208,12 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     }
   }
 
-  private _show(e: any) {
-    this._showAtPoint(e.containerPoint, e)
+  private _show(e: KdrawEvent) {
+    const pt = e.containerPoint as { x: number; y: number }
+    this._showAtPoint(pt, e)
   }
 
-  private _showAtPoint(pt: any, data: any) {
+  private _showAtPoint(pt: { x: number; y: number }, data: ContextMenuShowData | KdrawEvent | Record<string, never>) {
     const visibleItems = this._items.filter((it) => !it.hidden)
     if (!visibleItems.length) {
       return
@@ -221,7 +226,7 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
         y: pt.y
       }
     }
-    if (data && data.relatedTarget) {
+    if (data && 'relatedTarget' in data && data.relatedTarget) {
       this._showLocation.relatedTarget = data.relatedTarget
     }
 
@@ -250,8 +255,8 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     this._map.fire('contextmenu.hide', { contextmenu: this })
   }
 
-  private _onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+  private _onKeyDown(e: unknown) {
+    if ((e as KeyboardEvent).key === 'Escape') {
       this._hide()
     }
   }

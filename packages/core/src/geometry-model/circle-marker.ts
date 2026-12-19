@@ -1,6 +1,6 @@
 import { Path, type PathOptions } from './path'
 import * as Util from '../kernel/util'
-import { toXY } from '../surfaces/geo/xy'
+import { toXY, type XY, type XYExpression } from '../surfaces/geo/xy'
 import { Bounds } from '../kernel/math/bounds'
 import { Point } from '../kernel/math/point'
 import { pointToGeoJSON } from '../scene/geo-json-convert'
@@ -16,8 +16,8 @@ export interface CircleMarkerOptions extends PathOptions {
 export interface CircleMarker extends Path {
   options: CircleMarkerOptions
   _radius: number
-  setXY(xy: any): this
-  getXY(): any
+  setXY(xy: XYExpression): this
+  getXY(): XY
   setRadius(radius: number): this
   getRadius(): number
 }
@@ -26,23 +26,27 @@ export type CircleMarkerConstructor = typeof CircleMarker
 
 export class CircleMarker extends Path implements CircleMarker {
   declare options: CircleMarkerOptions
-  _xy: any
+  _xy: XY
   declare _radius: number
   declare _point: Point
   declare _radiusY?: number
   declare _pxBounds?: Bounds
   declare editor?: BaseEditor
 
-  constructor(xy?: any, options?: CircleMarkerOptions) {
+  constructor(xy?: XYExpression, options?: CircleMarkerOptions) {
     super()
     Util.setOptions(this, options)
-    this._xy = toXY(xy)
+    keepEditable(this)
+    if (this.options.contextmenu) {
+      this.initContextMenu()
+    }
+    this._xy = toXY(xy)!
     this._radius = this.options.radius!
   }
 
-  setXY(xy: any) {
+  setXY(xy: XYExpression) {
     const oldXY = this._xy
-    this._xy = toXY(xy)
+    this._xy = toXY(xy)!
     this.redraw()
 
     return this.fire('move', {
@@ -139,15 +143,13 @@ export class CircleMarker extends Path implements CircleMarker {
   }
 }
 
-CircleMarker.addInitHook(function(this: CircleMarker) {
-  keepEditable(this)
-})
-
-CircleMarker.prototype.options = Util.extend({}, Path.prototype.options, {
+CircleMarker.defaultOptions = {
+  ...(Path.defaultOptions ?? {}),
+  
   fill: true,
   radius: 10
-})
+}
 
-export function circleMarker(xy: any, options?: CircleMarkerOptions): CircleMarker {
+export function circleMarker(xy?: XYExpression, options?: CircleMarkerOptions): CircleMarker {
   return new CircleMarker(xy, options)
 }

@@ -25,7 +25,7 @@ export const STANDARD_PANE_ORDER: Readonly<Record<string, number>> = {
 }
 
 /**
- * Известные panes приложения Katan (все ниже `LAYER_ORDER.ui`)
+ * Известные app-panes (все ниже `LAYER_ORDER.ui`)
  */
 export const APP_PANE_ORDER: Readonly<Record<string, number>> = {
   cableDraftPane: 350,

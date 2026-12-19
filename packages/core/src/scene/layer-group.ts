@@ -1,9 +1,10 @@
 import { SceneObject, type SceneObjectOptions } from './object'
 import * as Util from '../kernel/util'
 import { asFeature, getFeature } from './geo-json-convert'
+import type { GeoJsonObject } from './geo-json-types'
 
 export interface LayerGroupOptions extends SceneObjectOptions {
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export interface LayerGroup extends SceneObject {
@@ -13,8 +14,8 @@ export interface LayerGroup extends SceneObject {
   removeLayer(layer: SceneObject | number): this
   hasLayer(layer: SceneObject | number): boolean
   clearLayers(): this
-  invoke(methodName: string, ...args: any[]): this
-  eachLayer(method: (layer: SceneObject) => void, context?: any): this
+  invoke(methodName: string, ...args: unknown[]): this
+  eachLayer(method: (layer: SceneObject) => void, context?: unknown): this
   getLayer(id: number): SceneObject | undefined
   getLayers(): SceneObject[]
   setZIndex(zIndex: number): this
@@ -128,7 +129,7 @@ export class LayerGroup extends SceneObject {
    * @param context 
    * @returns 
    */
-  eachLayer(method: (layer: SceneObject) => void, context?: any) {
+  eachLayer(method: (layer: SceneObject) => void, context?: unknown) {
     for (const i in this._layers) {
       method.call(context, this._layers[i])
     }
@@ -173,11 +174,11 @@ export class LayerGroup extends SceneObject {
   }
 
   toMultiPoint(precision?: number) {
-    const coords: any[] = []
-    this.eachLayer(function(layer: any) {
-      coords.push(layer.toGeoJSON(precision).geometry.coordinates)
+    const coords: GeoJsonObject['coordinates'][] = []
+    this.eachLayer(function(layer: SceneObject & { toGeoJSON?(p: number): GeoJsonObject }) {
+      coords.push(layer.toGeoJSON!(precision ?? 12)!.geometry!.coordinates as GeoJsonObject['coordinates'])
     })
-    return getFeature(this, {
+    return getFeature(this as unknown as { feature?: GeoJsonObject }, {
       type: 'MultiPoint',
       coordinates: coords
     })
@@ -192,17 +193,17 @@ export class LayerGroup extends SceneObject {
     }
 
     const isGeometryCollection = type === 'GeometryCollection'
-    const jsons: any[] = []
+    const jsons: GeoJsonObject[] = []
 
-    this.eachLayer(function(layer: any) {
+    this.eachLayer(function(layer: SceneObject & { toGeoJSON?(p: number): GeoJsonObject }) {
       if (layer.toGeoJSON) {
-        const json = layer.toGeoJSON(precision)
+        const json = layer.toGeoJSON(precision ?? 12)!
         if (isGeometryCollection) {
-          jsons.push(json.geometry)
+          jsons.push(json.geometry!)
         } else {
           const feature = asFeature(json)
           if (feature.type === 'FeatureCollection') {
-            jsons.push.apply(jsons, feature.features)
+            jsons.push.apply(jsons, feature.features!)
           } else {
             jsons.push(feature)
           }
@@ -211,7 +212,7 @@ export class LayerGroup extends SceneObject {
     })
 
     if (isGeometryCollection) {
-      return getFeature(this, {
+      return getFeature(this as unknown as { feature?: GeoJsonObject }, {
         geometries: jsons,
         type: 'GeometryCollection'
       })

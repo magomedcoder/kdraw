@@ -3,7 +3,9 @@ import Browser from '../kernel/browser'
 import { toPoint } from '../kernel/math/point'
 import type { KdrawLabelTextRendererOptions } from '../types'
 import { Renderer } from '../render/renderer'
-import { Canvas } from '../render/canvas'
+import { Canvas, type CanvasPathLayer } from '../render/canvas'
+import type { KdrawPathLabelOptions } from '../types'
+import { Point } from '../kernel/math/point'
 
 /**
  * Canvas-рендерер с подписями options.text на векторных слоях
@@ -19,6 +21,10 @@ export interface LabelTextRenderer {
 }
 
 export type LabelTextConstructor = typeof LabelText
+
+type LabelTextPathLayer = CanvasPathLayer & {
+  options: CanvasPathLayer['options'] & KdrawPathLabelOptions
+}
 
 export class LabelText extends Canvas {
   declare _labelCollision: Record<string, boolean>
@@ -73,28 +79,29 @@ export class LabelText extends Canvas {
     super._update()
   }
 
-  _updatePoly(layer: any, closed: boolean) {
+  _updatePoly(layer: LabelTextPathLayer, closed: boolean) {
     super._updatePoly(layer, closed)
     this._text(this._ctxLabel, layer)
   }
 
-  _updateCircle(layer: any) {
+  _updateCircle(layer: LabelTextPathLayer) {
     super._updateCircle(layer)
     this._text(this._ctxLabel, layer)
   }
 
-  _text(ctx: CanvasRenderingContext2D, layer: any) {
+  _text(ctx: CanvasRenderingContext2D, layer: LabelTextPathLayer) {
     if (layer.options.text === undefined) {
       return
     }
 
     ctx.globalAlpha = 1
-    let p = layer._point
+    let p: Point | undefined | null = layer._point
     if (p === undefined) {
-      if (layer._parts.length === 0 || layer._parts[0].length === 0) {
+      const parts = layer._parts
+      if (!parts?.length || !parts[0]?.length) {
         return
       }
-      p = this._getCenter(layer._parts[0])
+      p = this._getCenter(parts[0])
     }
     if (!p) {
       return
@@ -134,7 +141,7 @@ export class LabelText extends Canvas {
     }
   }
 
-  _getCenter(points: any[]) {
+  _getCenter(points: Point[]) {
     let i
     let halfDist
     let segDist

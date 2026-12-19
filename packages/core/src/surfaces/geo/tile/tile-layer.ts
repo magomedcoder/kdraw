@@ -17,7 +17,7 @@ export interface TileLayerOptions extends GridLayerOptions {
   detectRetina?: boolean
   crossOrigin?: boolean | string
   referrerPolicy?: boolean | string
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export type TileLayerConstructor = typeof TileLayer
@@ -238,7 +238,8 @@ export class TileLayer extends GridLayer {
  * -- Допустимые значения - (HTMLImageElement.referrerPolicy).
  */
 
-TileLayer.mergeOptions({
+TileLayer.defaultOptions = {
+  ...(TileLayer.defaultOptions ?? {}),
     minZoom: 0,
     maxZoom: 21,
     subdomains: 'abc',
@@ -249,7 +250,8 @@ TileLayer.mergeOptions({
     detectRetina: false,
     crossOrigin: false,
     referrerPolicy: false
-})
+
+}
 
 /**
  * Тайловый слой по URL-шаблону и options

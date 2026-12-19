@@ -5,8 +5,7 @@ import type { Point } from '../../kernel/math/point'
 import * as DomEvent from '../../kernel/dom/dom-event'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
-import Browser from '../../kernel/browser'
-
+import { syncContainerChrome } from '../../kernel/dom/shell-style'
 /**
  * kdraw.Handler.TouchZoom - pinch-zoom на поддерживаемых мобильных браузерах
  */
@@ -18,11 +17,6 @@ import Browser from '../../kernel/browser'
  * - bounceAtZoomLimits
  * -- false, если не нужен отскок при pinch-zoom за пределы min/max zoom
  */
-
-Viewport.mergeOptions({
-  touchZoom: Browser.touch,
-  bounceAtZoomLimits: true
-})
 
 export interface TouchZoomHandler extends HandlerInstance {
   _map: ViewportInstance
@@ -53,11 +47,13 @@ export class TouchZoom extends Handler {
 
   addHooks() {
     DomUtil.addClass(this._map._container, 'kdraw-touch-zoom')
+    syncContainerChrome(this._map._container)
     DomEvent.on(this._map._container, 'touchstart', this._onTouchStart, this)
   }
 
   removeHooks() {
     DomUtil.removeClass(this._map._container, 'kdraw-touch-zoom')
+    syncContainerChrome(this._map._container)
     DomEvent.off(this._map._container, 'touchstart', this._onTouchStart, this)
   }
 
@@ -128,11 +124,12 @@ export class TouchZoom extends Handler {
 
     Util.cancelAnimFrame(this._animRequest)
 
-    const moveFn = Util.bind(map._move, map, this._center, this._zoom, {
-      pinch: true,
-      round: false
-    }, undefined)
-    this._animRequest = Util.requestAnimFrame(moveFn, this)
+    const pinchCenter = this._center
+    const pinchZoom = this._zoom
+    const moveFn = (): void => {
+      map._move(pinchCenter, pinchZoom, { pinch: true, round: false })
+    }
+    this._animRequest = Util.requestAnimFrame(moveFn as (...args: unknown[]) => void, this)
 
     DomEvent.preventDefault(e)
   }
@@ -151,7 +148,7 @@ export class TouchZoom extends Handler {
 
     // При щипке уровни GridLayer обновляются только при выключенном zoomSnap; иначе zoomSnap = noUpdate
     if (this._map.options.zoomAnimation) {
-      this._map._animateZoom(this._center!, this._map._limitZoom(this._zoom!), true, this._map.options.zoomSnap)
+      this._map._animateZoom(this._center!, this._map._limitZoom(this._zoom!), true, Boolean(this._map.options.zoomSnap))
     } else {
       this._map._resetView(this._center!, this._map._limitZoom(this._zoom!))
     }
@@ -161,4 +158,3 @@ export class TouchZoom extends Handler {
 /**
  * Обработчик pinch-zoom
  */
-Viewport.addInitHook('addHandler', 'touchZoom', TouchZoom)

@@ -6,6 +6,7 @@ import { Point } from '../kernel/math/point'
 import { Bounds } from '../kernel/math/bounds'
 import * as PolyUtil from '../kernel/math/poly-util'
 import { getFeature, xysToCoords } from '../scene/geo-json-convert'
+import type { GeoJsonObject } from '../scene/geo-json-types'
 import { polygonIsInXYs, polygonParentShape, polygonShapeAt } from '../tools/editable-host'
 import type { EditShape } from '../tools/editors/types'
 
@@ -34,7 +35,7 @@ export class Polygon extends Polyline implements Polygon {
     return PolyUtil.polygonCenter(this._defaultShape(), this._map.options.crs!)
   }
 
-  override _convertXYs(xys: any) {
+  override _convertXYs(xys: EditShape) {
     const result = super._convertXYs(xys)
     const len = result.length
 
@@ -45,7 +46,7 @@ export class Polygon extends Polyline implements Polygon {
     return result
   }
 
-  override _setXYs(xys: any) {
+  override _setXYs(xys?: EditShape) {
     super._setXYs(xys)
     if (LineUtil.isFlat(this._xys)) {
       this._xys = [this._xys]
@@ -117,7 +118,7 @@ export class Polygon extends Polyline implements Polygon {
       coords = [coords]
     }
     
-    return getFeature(this, {
+    return getFeature(this as { feature?: GeoJsonObject }, {
       type: (multi ? 'Multi' : '') + 'Polygon',
       coordinates: coords
     })
@@ -143,10 +144,12 @@ export class Polygon extends Polyline implements Polygon {
   }
 }
 
-Polygon.prototype.options = Util.extend({}, Polyline.prototype.options, {
+Polygon.defaultOptions = {
+  ...(Polyline.defaultOptions ?? {}),
+  
   fill: true
-})
+}
 
-export function polygon(xys?: any, options?: PolygonOptions): Polygon {
+export function polygon(xys?: EditShape, options?: PolygonOptions): Polygon {
   return new Polygon(xys, options)
 }

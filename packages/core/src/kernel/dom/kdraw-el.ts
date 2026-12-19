@@ -1,5 +1,5 @@
 /**
- * Типизированные DOM-метаданные kdraw (вместо размазанных (el as any)._kdraw_*
+ * Типизированные DOM-метаданные kdraw (вместо размазанных полей _kdraw_* на HTMLElement).
  */
 
 export interface KdrawDomEl extends HTMLElement {

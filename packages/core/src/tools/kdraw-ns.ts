@@ -1,5 +1,3 @@
-import { Evented } from '../kernel/events'
-import { Handler } from '../kernel/handler'
 import * as Util from '../kernel/util'
 import Browser from '../kernel/browser'
 import * as DomUtil from '../kernel/dom/dom-util'
@@ -17,13 +15,11 @@ import { Polygon, polygon } from '../geometry-model/polygon'
 import type { EditableConstructor } from './editable-tools'
 
 /**
- * Локальный фасад Kdraw для модуля edit.
- * Импортирует конкретные модули, не barrel index - чтобы избежать циклов.
+ * Узкий фасад для edit-модуля (vertex/editors): конкретные импорты, не barrel.
+ * Не публичный API пакета - только внутренние tools.
  */
 
 export const kdraw = {
-  Evented,
-  Handler,
   Util,
   Browser,
   DomUtil,
@@ -40,12 +36,12 @@ export const kdraw = {
   Polygon,
   extend: Util.extend,
   setOptions: Util.setOptions,
-  point: toPoint,
-  xy: toXY,
+  toPoint,
+  toXY,
   polyline,
   polygon,
   circleMarker,
-  Editable: null as unknown as EditableConstructor
+  Editable: null as unknown as EditableConstructor,
 }
 
 export type KdrawEditFacade = typeof kdraw

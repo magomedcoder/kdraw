@@ -4,29 +4,37 @@ import * as DomEvent from './dom-event'
  * Расширяет обработку событий поддержкой double tap на мобильных браузерах
  */
 
-function makeDblclick(event: any): any {
-  const newEvent: Record<string, any> = {}
-  let prop: any
-  let i: string
-  for (i in event) {
-    prop = event[i]
-    newEvent[i] = prop && prop.bind ? prop.bind(event) : prop
+function makeDblclick(event: MouseEvent): MouseEvent {
+  const newEvent: Record<string, unknown> = {}
+  let prop: string
+  for (prop in event) {
+    const value = (event as unknown as Record<string, unknown>)[prop]
+    newEvent[prop] = value && typeof (value as { bind?: unknown }).bind === 'function'
+      ? (value as (...args: unknown[]) => unknown).bind(event)
+      : value
   }
   newEvent.type = 'dblclick'
   newEvent.detail = 2
   newEvent.isTrusted = false
   newEvent._simulated = true // для отладки
-  return newEvent
+  return newEvent as unknown as MouseEvent
 }
 
 const delay = 200
 
-export interface DoubleTapHandlers {
-  dblclick: (e: any) => void
-  simDblclick: (e: any) => void
+type ClickLikeEvent = MouseEvent & {
+  pointerType?: string
+  sourceCapabilities?: {
+    firesTouchEvents?: boolean
+  } | null
 }
 
-export function addDoubleTapListener(obj: HTMLElement, handler: (e: any) => void): DoubleTapHandlers {
+export interface DoubleTapHandlers {
+  dblclick: (e: MouseEvent) => void
+  simDblclick: (e: MouseEvent) => void
+}
+
+export function addDoubleTapListener(obj: HTMLElement, handler: (e: MouseEvent) => void): DoubleTapHandlers {
   // Большинство браузеров обрабатывают double tap нативно
   obj.addEventListener('dblclick', handler)
 
@@ -35,14 +43,14 @@ export function addDoubleTapListener(obj: HTMLElement, handler: (e: any) => void
   let last = 0
   let detail = 0
 
-  function simDblclick(e: any) {
+  function simDblclick(e: MouseEvent) {
     if (e.detail !== 1) {
       detail = e.detail // синхронизация, чтобы не было ложного dblclick
       return
     }
 
-    if (e.pointerType === 'mouse' ||
-      (e.sourceCapabilities && !e.sourceCapabilities.firesTouchEvents)) {
+    const click = e as ClickLikeEvent
+    if (click.pointerType === 'mouse' || (click.sourceCapabilities && !click.sourceCapabilities.firesTouchEvents)) {
 
       return
     }

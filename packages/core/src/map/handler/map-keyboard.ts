@@ -7,11 +7,6 @@ import { toPoint } from '../../kernel/math/point'
  * kdraw.Viewport.Keyboard - клавиатурное управление картой, включено по умолчанию
  */
 
-Viewport.mergeOptions({
-  keyboard: true, // Делает карту фокусируемой; навигация стрелками и клавишами +/−
-  keyboardPanDelta: 80 // Сдвиг в пикселях при нажатии клавиши-стрелки
-})
-
 export interface KeyboardHandler extends HandlerInstance {
   _map: ViewportInstance
   _focused?: boolean
@@ -190,4 +185,3 @@ Keyboard.prototype.keys = KEYBOARD_KEYS
 /**
  * Обработчик навигации с клавиатуры
  */
-Viewport.addInitHook('addHandler', 'keyboard', Keyboard)

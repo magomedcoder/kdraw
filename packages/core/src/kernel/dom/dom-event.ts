@@ -5,6 +5,13 @@ import { addPointerListener, removePointerListener } from './dom-event-pointer'
 import { addDoubleTapListener, removeDoubleTapListener } from './dom-event-double-tap'
 import { getScale } from './dom-util'
 import { deleteKdrawEvents } from './kdraw-el'
+import type { KdrawEvent } from '../events'
+
+export type DomEventLike = Event | KdrawEvent | {
+  originalEvent?: Event
+  type?: string
+  [key: string]: unknown
+}
 
 export type DomEventHandler = ((e: any) => unknown) & { _kdraw_id?: number }
 export type DomEventMap = Record<string, DomEventHandler>
@@ -93,14 +100,14 @@ const mouseSubst: Record<string, string> = {
   wheel: 'wheel'
 }
 
-function addOne(obj: DomEventTarget, type: string, fn: DomEventHandler, context?: any): void {
+function addOne(obj: DomEventTarget, type: string, fn: DomEventHandler, context?: unknown): void {
   const id = type + Util.stamp(fn) + (context ? '_' + Util.stamp(context) : '')
 
   if (obj[eventsKey] && obj[eventsKey]![id]) {
     return
   }
 
-  let handler: DomEventHandler = function(e: any) {
+  let handler: DomEventHandler = function(e: Event) {
     return fn.call(context || obj, e)
   }
 
@@ -113,11 +120,11 @@ function addOne(obj: DomEventTarget, type: string, fn: DomEventHandler, context?
   } else if (type === 'touchstart' || type === 'touchmove' || type === 'wheel') {
     obj.addEventListener(mouseSubst[type] || type, handler, { passive: false })
   } else if (type === 'mouseenter' || type === 'mouseleave') {
-    handler = function(e: any) {
-      if (isExternalTarget(obj as Element, e)) {
+    handler = function(e: Event) {
+      if (isExternalTarget(obj as Element, e as MouseEvent)) {
         originalHandler(e)
       }
-    } as DomEventHandler
+    }
     obj.addEventListener(mouseSubst[type], handler, false)
   } else {
     obj.addEventListener(type, originalHandler, false)
@@ -146,27 +153,33 @@ function removeOne(obj: DomEventTarget, type: string, fn?: DomEventHandler | nul
   obj[eventsKey]![id] = undefined
 }
 
-export function stopPropagation(e: any): typeof DomEventNamespace {
-  if (e.stopPropagation) {
-    e.stopPropagation()
-  } else if (e.originalEvent) {  // Событие Kdraw
-    e.originalEvent._stopped = true
+export function stopPropagation(e: DomEventLike): typeof DomEventNamespace {
+  const wrapped = e as KdrawEvent & { stopPropagation?: () => void; originalEvent?: Event & { _stopped?: boolean } }
+  if (typeof wrapped.stopPropagation === 'function') {
+    wrapped.stopPropagation()
+  } else if (wrapped.originalEvent) {  // Событие Kdraw
+    wrapped.originalEvent._stopped = true
   }
 
   return DomEventNamespace
 }
 
-export function preventDefault(e: any): typeof DomEventNamespace {
-  const oe = e?.originalEvent
-  if (oe && typeof oe.preventDefault === 'function') {
-    oe.preventDefault()
-  } else if (typeof e?.preventDefault === 'function') {
+export function preventDefault(e: DomEventLike): typeof DomEventNamespace {
+  if (e instanceof Event) {
     e.preventDefault()
+    return DomEventNamespace
+  }
+  const wrapped = e as KdrawEvent & { preventDefault?: () => void }
+  const oe = wrapped.originalEvent
+  if (oe instanceof Event) {
+    oe.preventDefault()
+  } else if (typeof wrapped.preventDefault === 'function') {
+    wrapped.preventDefault()
   }
   return DomEventNamespace
 }
 
-export function stop(e: any): typeof DomEventNamespace {
+export function stop(e: DomEventLike): typeof DomEventNamespace {
   preventDefault(e)
   stopPropagation(e)
   return DomEventNamespace
@@ -176,7 +189,12 @@ export function getPropagationPath(ev: Event): EventTarget[] {
   return ev.composedPath()
 }
 
-export function getMousePosition(e: MouseEvent, container?: HTMLElement | null): Point {
+export type PointerPositionSource = {
+  clientX: number
+  clientY: number
+}
+
+export function getMousePosition(e: PointerPositionSource, container?: HTMLElement | null): Point {
   if (!container) {
     return new Point(e.clientX, e.clientY)
   }
@@ -188,7 +206,9 @@ export function getMousePosition(e: MouseEvent, container?: HTMLElement | null):
   return new Point((e.clientX - offset.left) / scale.x - container.clientLeft, (e.clientY - offset.top) / scale.y - container.clientTop)
 }
 
-const wheelPxFactor = window.devicePixelRatio > 0 ? 2 * window.devicePixelRatio : 1
+const wheelPxFactor = (typeof window !== 'undefined' && window.devicePixelRatio > 0)
+  ? 2 * window.devicePixelRatio
+  : 1
 export function getWheelDelta(e: WheelEvent): number {
   if (e.deltaY && e.deltaMode === 0) {
     return -e.deltaY / wheelPxFactor // пиксели

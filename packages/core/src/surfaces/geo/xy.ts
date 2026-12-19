@@ -1,6 +1,6 @@
-import { formatNum, isArray } from '../../kernel/util'
-import { Earth } from './crs/crs-earth'
-import { toXYBounds, type XYBounds } from './xy-bounds'
+import { formatNum, isArray, wrapNum } from '../../kernel/util'
+import { earthDistanceMeters } from './earth-geo'
+import { XYBounds } from './xy-bounds'
 
 /**
  * Кортеж координат сцены: [x, y] (= [lng, lat]), опционально alt
@@ -17,7 +17,7 @@ export type XYExpression = XY | XYTuple | XYLiteral
  * Координата сцены (карта / схема): x = lng, y = lat, опционально alt.
  * Порядок как в GeoJSON.
  * Не путать с kernel Point (пиксели).
- * Фабрика - toXY; снаружи kdraw.xy.
+ * Фабрика - toXY.
  */
 export class XY {
   x: number
@@ -57,25 +57,39 @@ export class XY {
   }
 
   distanceTo(otherXY: XYExpression): number {
-    return Earth.distance!(this, toXY(otherXY)!)
+    const other = toXY(otherXY)!
+    return earthDistanceMeters(this.x, this.y, other.x, other.y)
   }
 
   wrap(): XY {
-    return Earth.wrapXY(this)
+    return new XY(wrapNum(this.x, [-180, 180], true), this.y, this.alt)
   }
 
   toBounds(sizeInMeters: number): XYBounds {
     const latAccuracy = (180 * sizeInMeters) / 40075017
     const lngAccuracy = latAccuracy / Math.cos((Math.PI / 180) * this.y)
 
-    return toXYBounds(
+    return new XYBounds(
       [this.x - lngAccuracy, this.y - latAccuracy],
       [this.x + lngAccuracy, this.y + latAccuracy]
-    ) as XYBounds
+    )
   }
 
   clone(): XY {
     return new XY(this.x, this.y, this.alt)
+  }
+
+  /**
+   * Меняет координаты на месте, сохраняя ссылку (editable / path-drag)
+   * @param xy 
+   */
+  update(xy: XYExpression): void {
+    const next = toXY(xy)!
+    this.x = next.x
+    this.y = next.y
+    if (next.alt !== undefined) {
+      this.alt = next.alt
+    }
   }
 }
 

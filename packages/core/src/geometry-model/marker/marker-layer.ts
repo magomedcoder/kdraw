@@ -2,10 +2,14 @@ import RBush from 'rbush'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
 import { SceneObject } from '../../scene/object'
+import type { KdrawEvent, KdrawEventHandlerFn } from '../../kernel/events'
 import { Point } from '../../kernel/math/point'
 import { blitBuffer, captureBufferAnchor, getWorldCompositor, peekWorldCompositor, } from '../../render/compositor'
 import type { BufferAnchor, CompositorPainter } from '../../render/compositor'
 import type { Viewport as ViewportInstance } from '../../scene/viewport'
+import type { XYBounds } from '../../surfaces/geo/xy-bounds'
+import type { XY } from '../../surfaces/geo/xy'
+import type { LayerHost } from '../../scene/object'
 import type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerIconOptions, MarkerXY, } from './marker.types'
 export type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, } from './marker.types'
 
@@ -62,7 +66,14 @@ function hitRectAt(marker: MarkerItem, pos: MarkerPoint) {
   }
 }
 
-type MarkerListener = (event: MouseEvent & { xy?: unknown }, markers: MarkerData[]) => void
+type MarkerLayerEvent = KdrawEvent & {
+  originalEvent: MouseEvent
+  containerPoint: Point
+  layerPoint: Point
+  xy: XY
+}
+
+type MarkerListener = (event: MarkerLayerEvent, markers: MarkerData[]) => void
 
 export class Marker extends SceneObject {
   declare options: MarkerLayerOptions & Record<string, unknown>
@@ -119,7 +130,7 @@ export class Marker extends SceneObject {
   private _dragItem: MarkerItem | null = null
   private _dragMoved = false
 
-  private _throttledMouseMove = (_event?: MouseEvent): void => {}
+  private _throttledMouseMove: KdrawEventHandlerFn = () => {}
 
   private _onDomClickCapture = (e: MouseEvent): void => {
     this._interceptPointerEvent(e, 'click')
@@ -202,7 +213,7 @@ export class Marker extends SceneObject {
     const xyMarkers: MarkerData[] = []
     const mapBounds = this._map?.getBounds() // Один getBounds на пакет, не на каждый маркер
 
-    markers.forEach((marker: any) => {
+    markers.forEach((marker: MarkerItem) => {
       if (!marker?.getXY || !marker?.options) {
         console.error('Слой не является маркером')
         return
@@ -234,9 +245,9 @@ export class Marker extends SceneObject {
     this._xyMarkers.insert(xyData)
   }
 
-  public addLayer(layer: any): void {
-    if (layer?.getXY && layer?.options) {
-      this.addMarker(layer as MarkerItem)
+  public addLayer(layer: SceneObject): void {
+    if ('getXY' in layer && (layer as unknown as MarkerItem).options) {
+      this.addMarker(layer as unknown as MarkerItem)
     } else {
       console.error('Слой не является маркером')
     }
@@ -277,11 +288,11 @@ export class Marker extends SceneObject {
     e?.stopPropagation()
   }
 
-  public addLayers(layers: any[]): void {
+  public addLayers(layers: MarkerItem[]): void {
     this.addMarkers(layers as MarkerItem[])
   }
 
-  public removeLayer(layer: any): void {
+  public removeLayer(layer: MarkerItem): void {
     this.removeMarker(layer as MarkerItem, true)
   }
 
@@ -296,7 +307,7 @@ export class Marker extends SceneObject {
       data: marker,
     }
 
-    this._xyMarkers.remove(markerData, (a: any, b: any) => a.data._ui_tile_id === b.data._ui_tile_id)
+    this._xyMarkers.remove(markerData, (a: MarkerData, b: MarkerData) => a.data._ui_tile_id === b.data._ui_tile_id)
     this._xyMarkers.total--
     this._xyMarkers.dirty++
 
@@ -305,7 +316,7 @@ export class Marker extends SceneObject {
     }
   }
 
-  public onAdd(map: any): void {
+  public onAdd(map: ViewportInstance): void {
     this._map = map
     if (!this._canvas) {
       this._initCanvas()
@@ -325,7 +336,7 @@ export class Marker extends SceneObject {
     }
     getWorldCompositor(map).registerPainter(this._painter)
 
-    this._throttledMouseMove = Util.throttle(this._onMouseMove, 50, this)
+    this._throttledMouseMove = Util.throttle(this._onMouseMove, 50, this) as KdrawEventHandlerFn
 
     map.on('moveend', this._reset, this)
     map.on('zoomend', this._reset, this)
@@ -339,7 +350,7 @@ export class Marker extends SceneObject {
     container.addEventListener('pointerdown', this._onDomPointerDownCapture, true)
   }
 
-  public onRemove(map: any): void {
+  public onRemove(map: ViewportInstance): void {
     if (this._painter) {
       peekWorldCompositor(map)?.unregisterPainter(this._painter.id)
       this._painter = null
@@ -359,7 +370,7 @@ export class Marker extends SceneObject {
     this._dragItem = null
   }
 
-  public addTo(map: any): this {
+  public addTo(map: LayerHost): this {
     map.addLayer(this)
     return this
   }
@@ -396,7 +407,7 @@ export class Marker extends SceneObject {
       maxY: y + pad,
     }) as MarkerData[]
     const out: MarkerItem[] = []
-    const seen = new Set<any>()
+    const seen = new Set<MarkerItem>()
     for (const item of found || []) {
       if (item?.data && !seen.has(item.data)) {
         seen.add(item.data)
@@ -407,7 +418,7 @@ export class Marker extends SceneObject {
     return out
   }
 
-  public eachMarkerInBounds(bounds: any | null, callback: (marker: MarkerItem) => void): void {
+  public eachMarkerInBounds(bounds: XYBounds | null, callback: (marker: MarkerItem) => void): void {
     if (!this._xyMarkers) {
       return
     }
@@ -431,19 +442,19 @@ export class Marker extends SceneObject {
     }
   }
 
-  public addOnClickListener(listener: (event: any, markers: MarkerData[]) => void): void {
+  public addOnClickListener(listener: MarkerListener): void {
     this._onClickListeners.push(listener)
   }
 
-  public addOnHoverListener(listener: (event: any, markers: MarkerData[]) => void): void {
+  public addOnHoverListener(listener: MarkerListener): void {
     this._onHoverListeners.push(listener)
   }
 
-  public addOnContextMenuListener(listener: (event: any, markers: MarkerData[]) => void): void {
+  public addOnContextMenuListener(listener: MarkerListener): void {
     this._onContextMenuListeners.push(listener)
   }
 
-  private _addMarker(marker: MarkerItem, xy: any, isDisplaying: boolean): [MarkerData, MarkerData] {
+  private _addMarker(marker: MarkerItem, xy: MarkerXY, isDisplaying: boolean): [MarkerData, MarkerData] {
     const pointPos = this._requireViewport().xyToContainerPoint(xy)
     const markerData = {
       ...hitRectAt(marker, pointPos),
@@ -858,11 +869,12 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
     }) as MarkerData[]
   }
 
-  private _kdrawEventFromDom(e: MouseEvent, type: string) {
+  private _kdrawEventFromDom(e: MouseEvent, type: string): MarkerLayerEvent {
     const containerPoint = this._requireViewport().mouseEventToContainerPoint(e)
     const layerPoint = this._requireViewport().containerPointToLayerPoint(containerPoint)
     return {
       type,
+      target: this._map ?? this,
       originalEvent: e,
       containerPoint,
       layerPoint,
@@ -899,19 +911,20 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
         top.openPopup()
       }
       top?.onClick?.(event)
-      this._onClickListeners.forEach((listener: any) => listener(event, ret))
+      this._onClickListeners.forEach((listener) => listener(event, ret))
     } else {
       top?.onContextMenu?.(event)
-      this._onContextMenuListeners.forEach((listener: any) => listener(event, ret))
+      this._onContextMenuListeners.forEach((listener) => listener(event, ret))
     }
   }
 
-  private _onMouseMove(event: any): void {
+  private _onMouseMove(event: KdrawEvent): void {
     if (!this._markers) {
       return
     }
 
-    const { x, y } = event.containerPoint
+    const containerPoint = event.containerPoint as Point
+    const { x, y } = containerPoint
 
     if (this._openToolTip) {
       this._openToolTip.closeTooltip()
@@ -926,10 +939,10 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
         this._openToolTip = ret[0].data
         ret[0].data.openTooltip()
       }
-      this._onHoverListeners.forEach((listener: any) => listener(event, ret))
+      this._onHoverListeners.forEach((listener) => listener(event as MarkerLayerEvent, ret))
     } else {
       this._requireViewport().getContainer().style.cursor = ''
-      this._onHoverListeners.forEach((listener: any) => listener(event, []))
+      this._onHoverListeners.forEach((listener) => listener(event as MarkerLayerEvent, []))
     }
   }
 

@@ -12,13 +12,16 @@ import type { PolylineEditor } from './editors/polyline-editor'
 import type { EditableEvent, EditableFeature, EditableViewport, EditorConstructor, EditXY } from './editors/types'
 import type { MiddleMarker, TouchVertexIcon, VertexIcon, VertexMarker } from './vertex'
 import { kdraw } from './kdraw-ns'
+import { syncContainerChrome } from '../kernel/dom/shell-style'
+import { setEditableInstaller } from '../scene/viewport'
+import { installEditable } from './install-editable'
 
 /**
  * Класс слоя, который создают startPolyline / startPolygon / startMarker
  */
 export type EditableLayerConstructor = new (xys: unknown, options?: AnyObject) => KdrawEditableLayer
 
-export interface EditableOptions extends KdrawEditableOptions {
+export interface EditableOptions extends KdrawEditableOptions, AnyObject {
   polygonClass?: EditableLayerConstructor
   polylineClass?: EditableLayerConstructor
   markerClass?: EditableLayerConstructor
@@ -64,7 +67,7 @@ export class Editable extends Evented {
   declare featuresLayer: LayerGroup
   declare forwardLineGuide: Polyline
   declare backwardLineGuide: Polyline
-  declare options: EditableOptions
+  declare options: EditableOptions & AnyObject
   declare _lastZIndex: number
 
   constructor(map: EditableViewport, options?: EditableOptions) {
@@ -186,6 +189,7 @@ export class Editable extends Evented {
     const drawingClass = this.options.drawingCSSClass || 'kdraw-editable-drawing'
     kdraw.DomUtil.addClass(this.map._container, drawingClass)
     this.defaultViewportCursor = this.map._container.style.cursor
+    syncContainerChrome(this.map._container)
     this.map._container.style.cursor = this.options.drawingCursor || 'crosshair'
   }
 
@@ -193,6 +197,7 @@ export class Editable extends Evented {
     this.unblockEvents()
     const drawingClass = this.options.drawingCSSClass || 'kdraw-editable-drawing'
     kdraw.DomUtil.removeClass(this.map._container, drawingClass)
+    syncContainerChrome(this.map._container)
     this.map._container.style.cursor = this.defaultViewportCursor
     editor = editor || this._drawingEditor
     if (!editor) {
@@ -235,8 +240,8 @@ export class Editable extends Evented {
       if (!downEv || !upEv) {
         return
       }
-      const origin = kdraw.point(downEv.clientX, downEv.clientY)
-      const distance = kdraw.point(upEv.clientX, upEv.clientY)!.distanceTo(origin!)
+      const origin = kdraw.toPoint(downEv.clientX, downEv.clientY)
+      const distance = kdraw.toPoint(upEv.clientX, upEv.clientY)!.distanceTo(origin!)
       if (Math.abs(distance) < 9 * (window.devicePixelRatio || 1)) {
         this._drawingEditor?.onDrawingClick(e)
       }
@@ -337,7 +342,8 @@ export class Editable extends Evented {
 
 }
 
-Editable.mergeOptions({
+Editable.defaultOptions = {
+  ...(Editable.defaultOptions ?? {}),
     zIndex: 1000,
     polygonClass: kdraw.Polygon,
     polylineClass: kdraw.Polyline,
@@ -351,7 +357,8 @@ Editable.mergeOptions({
     markerEditorClass: undefined,
     lineGuideOptions: {},
     skipMiddleMarkers: false
-})
+
+}
 
 kdraw.Editable = Editable as EditableConstructor
 
@@ -363,18 +370,8 @@ kdraw.extend(kdraw.Editable, {
   }
 })
 
-kdraw.Viewport.mergeOptions({
-  editToolsClass: kdraw.Editable,
-  editable: false,
-  editOptions: {}
-})
+if (kdraw.Viewport.defaultOptions) {
+  kdraw.Viewport.defaultOptions.editToolsClass = kdraw.Editable
+}
 
-kdraw.Viewport.addInitHook(function (this: EditableViewport) {
-
-  this.whenReady(function (this: EditableViewport) {
-    if (this.options.editable) {
-      const Tools = this.options.editToolsClass || kdraw.Editable
-      this.editTools = new Tools(this, this.options.editOptions as EditableOptions | undefined)
-    }
-  })
-})
+setEditableInstaller(installEditable)

@@ -1,7 +1,6 @@
 import './editable-tools'
 import './vertex'
 import './editors/index'
-import './attach'
 import './path-drag'
 import './map-context-menu'
 
@@ -15,7 +14,7 @@ import './map-context-menu'
 
 export type { Tool } from './tool'
 export { BaseTool } from './tool'
-export { useTool, registerTool, releaseTool, releaseAllTools, getTool, listTools } from './register'
+export { useTool, releaseTool, releaseAllTools, getTool, listTools } from './register'
 export { DrawPolylineTool, drawPolylineTool } from './draw-polyline'
 export { DrawPolygonTool, drawPolygonTool } from './draw-polygon'
 export { DrawPointTool, drawPointTool } from './draw-point'

@@ -3,8 +3,6 @@ import { Handler, type Handler as HandlerInstance } from '../../kernel/handler'
 import * as DomEvent from '../../kernel/dom/dom-event'
 import { Point } from '../../kernel/math/point'
 import * as Util from '../../kernel/util'
-import Browser from '../../kernel/browser'
-
 /**
  * kdraw.Viewport.TapHold имитирует contextmenu при долгом нажатии (mobile Safari не генерирует его сам)
  */
@@ -18,11 +16,6 @@ const tapHoldDelay = 600
  * - tapTolerance
  * -- Максимальное смещение пальца при касании, при котором жест ещё считается тапом
  */
-
-Viewport.mergeOptions({
-  tapHold: Browser.touchNative && Browser.safari && Browser.mobile,
-  tapTolerance: 15
-})
 
 export interface TapHoldHandler extends HandlerInstance {
   _map: ViewportInstance
@@ -110,4 +103,3 @@ export class TapHold extends Handler {
 /**
  * Обработчик долгого нажатия для имитации contextmenu
  */
-Viewport.addInitHook('addHandler', 'tapHold', TapHold)

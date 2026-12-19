@@ -29,13 +29,13 @@ yarn add @kdraw/core@git+https://github.com/magomedcoder/kdraw.git#path:packages
 
 
 ```ts
-import * as kdraw from '@kdraw/core'
-import { tileLayer, xy } from '@kdraw/core/geo' // карта / тайлы
+import { viewport, polyline, circleMarker, toXY, XY, featureGroup } from '@kdraw/core'
+import { tileLayer } from '@kdraw/core/geo' // карта / тайлы
 import { createPlaneViewport, destroyPlaneViewport } from '@kdraw/core/plane'
 import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на plane
 import { useKDraw, useKDrawPlane } from '@kdraw/vue' // Vue 3
-import '@kdraw/core/css'
 ```
+
 
 **x = lng** - долгота (запад-восток).  
 **y = lat** - широта (север-юг).
@@ -47,18 +47,15 @@ import '@kdraw/core/css'
 
 ## 1. Координаты
 
-### XY / xy / toXY
+### XY / toXY
 
 ```ts
-const a = kdraw.xy(37.61, 55.75)
-const b = new kdraw.XY(37.62, 55.76)
-const c = kdraw.xy([37.61, 55.75])
-const d = kdraw.xy({
+const a = toXY(37.61, 55.75)
+const b = toXY([37.62, 55.76])
+const c = toXY({
   x: 37.61,
   y: 55.75
 })
-// внешний API xy(lng, lat)
-const e = kdraw.xy(row.lng, row.lat)
 
 a.equals(b)
 a.distanceTo(b) // метры на Earth CRS
@@ -68,14 +65,14 @@ a.clone()
 a.toString()
 ```
 
-### XYBounds / xyBounds
+### XYBounds / toXYBounds
 
 ```ts
-const box = kdraw.xyBounds(
+const box = toXYBounds(
   [37.60, 55.74],
   [37.62, 55.76]
 )
-const box2 = kdraw.xyBounds([
+const box2 = toXYBounds([
   [37.60, 55.74],
   [37.62, 55.76],
 ])
@@ -99,10 +96,10 @@ box.equals(box2)
 box.isValid()
 ```
 
-### Point / point (пиксели)
+### Point / toPoint (пиксели)
 
 ```ts
-const p = kdraw.point(10, 20)
+const p = toPoint(10, 20)
 p.clone()
 p.add([1, 2])
 p.subtract([1, 1])
@@ -116,7 +113,7 @@ p.ceil()
 p.trunc()
 p.distanceTo([0, 0])
 p.equals([10, 20])
-p.contains(kdraw.point(1, 1))
+p.contains(toPoint(1, 1))
 p.toString()
 ```
 
@@ -128,7 +125,7 @@ p.toString()
 
 ```ts
 // Карта
-const kd = kdraw.viewport(document.getElementById('map')!, {
+const kd = viewport(document.getElementById('map')!, {
   center: [37.61, 55.75],
   zoom: 12,
   minZoom: 2,
@@ -148,7 +145,7 @@ const kd = createPlaneViewport(el, {
   zoom: 0,
   minZoom: -2,
   maxZoom: 2,
-  renderer: new kdraw.LabelText({
+  renderer: new LabelText({
     collisionFlg: false
   })
 })
@@ -311,7 +308,7 @@ layer.off('click', handler)
 Фабрики оверлеев отдельно:
 
 ```ts
-const popup = kdraw.popup({
+const popup = popup({
   maxWidth: 240
 })
   .setContent('Привет')
@@ -320,7 +317,7 @@ popup.openOn(kd)
 popup.close()
 popup.getXY()
 
-const tip = kdraw.tooltip({ 
+const tip = tooltip({ 
   direction: 'top'
 })
   .setContent('Привет')
@@ -357,7 +354,7 @@ path.eachXY((xy) => console.log(xy.x, xy.y))
 ### polyline / Polyline
 
 ```ts
-const line = kdraw.polyline(
+const line = polyline(
   [
     [37.61, 55.75],
     [37.63, 55.76],
@@ -389,7 +386,7 @@ line.toggleEdit()
 ### polygon / Polygon
 
 ```ts
-const poly = kdraw.polygon(
+const poly = polygon(
   [
     [37.61, 55.75],
     [37.63, 55.75],
@@ -414,7 +411,7 @@ poly.disableEdit()
 ### rectangle
 
 ```ts
-const rect = kdraw.rectangle(
+const rect = rectangle(
   [
     [37.60, 55.74],
     [37.62, 55.76],
@@ -423,13 +420,13 @@ const rect = kdraw.rectangle(
 ).addTo(kd)
 
 rect.getBounds()
-rect.setBounds(kdraw.xyBounds([37.60, 55.74], [37.62, 55.76]))
+rect.setBounds(toXYBounds([37.60, 55.74], [37.62, 55.76]))
 ```
 
 ### circle / Circle (радиус в метрах на geo)
 
 ```ts
-const circle = kdraw.circle(
+const circle = circle(
   [37.61, 55.75],
   {
     radius: 200,
@@ -447,7 +444,7 @@ circle.setStyle({ fillOpacity: 0.3 })
 ### circleMarker (радиус в пикселях)
 
 ```ts
-const cm = kdraw.circleMarker(
+const cm = circleMarker(
   [37.61, 55.75],
   {
     radius: 8,
@@ -464,7 +461,7 @@ cm.toGeoJSON()
 ### PathDrag
 
 ```ts
-const c = kdraw.circle(
+const c = circle(
   [37.61, 55.75],
   {
     radius: 50,
@@ -480,11 +477,11 @@ c.on('drag dragstart dragend', (e) => console.log(e.xy))
 
 ---
 
-## 5. Marker (canvas)
+## 5. Marker
 
 ```ts
-const layer = new kdraw.Marker().addTo(kd)
-const pin = kdraw.createMarkerItem({
+const layer = new Marker().addTo(kd)
+const pin = createMarkerItem({
   xy: {
     x: 37.61,
     y: 55.75
@@ -505,7 +502,7 @@ const pin = kdraw.createMarkerItem({
 })
 layer.addMarker(pin)
 
-layer.addMarker(kdraw.createMarkerItem({
+layer.addMarker(createMarkerItem({
   xy: {
     x: 37.62,
     y: 55.76
@@ -517,7 +514,7 @@ layer.addMarker(kdraw.createMarkerItem({
   draggable: true
 }))
 
-layer.addMarker(kdraw.createMarkerItem({
+layer.addMarker(createMarkerItem({
   xy: {
     x: 37.625,
     y: 55.755
@@ -535,7 +532,7 @@ layer.addMarker(kdraw.createMarkerItem({
 ### layerGroup
 
 ```ts
-const g = kdraw.layerGroup()
+const g = layerGroup()
   .addTo(kd)
 
 g.addLayer(marker)
@@ -555,7 +552,7 @@ g.toGeoJSON()
 ### featureGroup
 
 ```ts
-const fg = kdraw.featureGroup([line, poly])
+const fg = featureGroup([line, poly])
   .addTo(kd)
 fg.addLayer(marker)
 fg.removeLayer(marker)
@@ -570,11 +567,11 @@ kd.fitBounds(fg.getBounds())
 ### document / Document
 
 ```ts
-const doc = kdraw.document()
+const doc = createDocument()
   .addTo(kd)
 
 // или createDocument([layer1, layer2])
-doc.addObject(kdraw.circleMarker([0, 0]))
+doc.addObject(circleMarker([0, 0]))
 doc.hasObject(obj)
 doc.removeObject(obj)
 doc.eachObject((o) => {})
@@ -585,11 +582,11 @@ doc.clear()
 ### geoJSON
 
 ```ts
-const gj = kdraw.geoJSON(featureCollection, {
+const gj = geoJSON(featureCollection, {
   style: { 
     color: '#333'
   },
-  pointToLayer: (f, xy) => kdraw.circleMarker(xy, {
+  pointToLayer: (f, xy) => circleMarker(xy, {
     radius: 6
   }),
   onEachFeature: (f, lyr) => lyr.bindPopup(String(f.properties?.name ?? '')),
@@ -609,18 +606,18 @@ gj.setStyle((feature) => ({
 Хелперы координат (именованные экспорты):
 
 ```ts
-kdraw.coordsToXY([lng, lat]) // = XY(lng, lat)
-kdraw.xyToCoords(xy)
-kdraw.coordsToXYs(coords, levelsDeep, coordsToXY)
-kdraw.geometryToLayer(feature, options)
-kdraw.asFeature(geojson)
-kdraw.getFeature(layer)
+coordsToXY([lng, lat]) // = XY(lng, lat)
+xyToCoords(xy)
+coordsToXYs(coords, levelsDeep, coordsToXY)
+geometryToLayer(feature, options)
+asFeature(geojson)
+getFeature(layer)
 ```
 
 ### imageOverlay
 
 ```ts
-const img = kdraw.imageOverlay(
+const img = imageOverlay(
   '/plan.png',
   [
     [0, 0],
@@ -654,7 +651,7 @@ img.getCenter()
 ## 7. Тайлы
 
 ```ts
-const tiles = kdraw.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+const tiles = tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
 }).addTo(kd)
 
@@ -668,20 +665,20 @@ tiles.bringToBack()
 CRS:
 
 ```ts
-kdraw.viewport(el, {
-  crs: kdraw.EPSG3857,
+viewport(el, {
+  crs: EPSG3857,
   center: [...],
   zoom: 10
 })
 
-kdraw.viewport(el, {
-  crs: kdraw.EPSG3395,
+viewport(el, {
+  crs: EPSG3395,
   center: [...],
   zoom: 10
 })
 
-kdraw.viewport(el, {
-  crs: kdraw.CRS.Simple,
+viewport(el, {
+  crs: CRS.Simple,
   center: [0, 0],
   zoom: 0
 })
@@ -692,17 +689,17 @@ kdraw.viewport(el, {
 ## 8. LabelText / Canvas / Marker / Ruler
 
 ```ts
-const labels = new kdraw.LabelText({
+const labels = new LabelText({
   collisionFlg: true
 })
-const kd = kdraw.viewport(el, {
+const kd = viewport(el, {
   center: [0, 0],
   zoom: 0,
-  crs: kdraw.CRS.Simple,
+  crs: CRS.Simple,
   renderer: labels,
 })
 
-kdraw.polyline(xys, {
+polyline(xys, {
   text: 'Линии',
   textColor: '#111',
   textSize: 12,
@@ -710,13 +707,13 @@ kdraw.polyline(xys, {
   textRotate: 0,
 }).addTo(kd)
 
-const canvas = kdraw.canvas() // отдельный renderer; на схемах лучше общий LabelText
-kdraw.polyline(xys, {
+const canvas = canvas() // отдельный renderer; на схемах лучше общий LabelText
+polyline(xys, {
   renderer: canvas
 }).addTo(kd)
 
-const pins = new kdraw.Marker({ }).addTo(kd)
-pins.addMarker(kdraw.createMarkerItem({
+const pins = new Marker({ }).addTo(kd)
+pins.addMarker(createMarkerItem({
   xy: {
     x: 37.61,
     y: 55.75
@@ -729,7 +726,7 @@ pins.addMarker(kdraw.createMarkerItem({
   }
 }))
 
-const ruler = new kdraw.Ruler(kd, {
+const ruler = new Ruler(kd, {
   getColor: () => '#392424'
 })
 ruler.show(true)
@@ -745,18 +742,18 @@ ruler.show(false)
 ### useTool / registry
 
 ```ts
-import { useTool, registerTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from '@kdraw/core'
+import { useTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from '@kdraw/core'
 
 const draw = useTool(kd, drawPolylineTool({
   color: '#e11'
 }))
-registerTool(kd, drawPolygonTool()) // синоним useTool
+useTool(kd, drawPolygonTool())
 getTool(kd, 'draw-polyline')
 listTools(kd)
 releaseTool(kd, draw)
 releaseAllTools(kd)
 
-const line = kdraw.polyline(xys).addTo(kd)
+const line = polyline(xys).addTo(kd)
 useTool(line, vertexEditTool(kd))
 ```
 
@@ -783,20 +780,21 @@ line.editEnabled()
 ## 10. Контекстное меню
 
 ```ts
-const kd = kdraw.viewport(el, {
+const kd = viewport(el, {
   center: [37.61, 55.75],
   zoom: 12,
   contextmenu: true,
   contextmenuItems: [
     {
       text: 'Маркер здесь',
-      callback: (e) => kdraw.circleMarker(e.xy).addTo(kd),
+      callback: (e) => circleMarker(e.xy).addTo(kd),
     },
     {
       separator: true
     },
     {
-      text: 'Отмена', callback: () => {}
+      text: 'Отмена',
+      callback: () => {}
     },
   ],
 })
@@ -821,7 +819,7 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 ### Graph на plane @kdraw/core/graph
 
 ```ts
-import * as kdraw from '@kdraw/core'
+import { LabelText, document } from '@kdraw/core'
 import { createPlaneViewport } from '@kdraw/core/plane'
 import { mountGraphScene } from '@kdraw/core/graph'
 
@@ -831,11 +829,11 @@ const map = createPlaneViewport(el, {
     y: 0
   },
   zoom: -1,
-  renderer: new kdraw.LabelText({
+  renderer: new LabelText({
     collisionFlg: false
   }),
 })
-const layers = kdraw.document([]).addTo(map)
+const layers = createDocument([]).addTo(map)
 
 const mount = mountGraphScene(layers, {
   nodes: [{
@@ -880,9 +878,8 @@ const mount = mountGraphScene(layers, {
 
 ```ts
 import { ref } from 'vue'
-import * as kdraw from '@kdraw/core'
+import { tileLayer } from '@kdraw/core'
 import { useKDraw, useKDrawPlane } from '@kdraw/vue'
-import '@kdraw/core/css'
 
 const el = ref<HTMLElement | null>(null)
 
@@ -893,7 +890,7 @@ const { viewport } = useKDraw(el, {
   editable: true,
   contextmenu: true,
   onReady(kd) {
-    kdraw.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
     }).addTo(kd)
   },
@@ -908,11 +905,11 @@ useKDrawPlane(el, {
   zoom: 0,
   minZoom: -2,
   maxZoom: 2,
-  renderer: new kdraw.LabelText({
+  renderer: new LabelText({
     collisionFlg: false
   }),
   onReady(kd) {
-    kdraw.polyline([[10, 10], [100, 100]]).addTo(kd)
+    polyline([[10, 10], [100, 100]]).addTo(kd)
   },
 })
 
@@ -934,13 +931,3 @@ viewport.value?.whenReady(() => {
 - `remove()` / `destroyPlaneViewport` при unmount или `container = null`
 - `options.onReady(kd)` - после готовности (как `kd.whenReady`)
 
----
-
-CSS тема через переменные:
-
-```css
-.kdraw-container {
-  --kdraw-bg: transparent;
-  --kdraw-z-pane: 400; /* default z для createPane HTML */
-}
-```

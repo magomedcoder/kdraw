@@ -15,7 +15,7 @@ export class BaseEditor extends Handler {
   declare feature: EditableFeature
   declare editLayer: LayerGroup
   declare tools: Editable
-  declare options: EditorOptions
+  declare options: EditorOptions & AnyObject
   declare _drawing: number | false
 
   constructor(map: EditableViewport, feature: EditableFeature, options?: EditorOptions) {

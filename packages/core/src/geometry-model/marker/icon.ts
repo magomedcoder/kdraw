@@ -28,7 +28,7 @@ export class Icon extends Class implements Icon {
   }
 }
 
-Icon.prototype.options = {}
+Icon.defaultOptions = {}
 
 export function icon(options?: IconOptions): Icon {
   return new Icon(options)

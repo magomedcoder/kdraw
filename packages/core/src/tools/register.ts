@@ -32,11 +32,6 @@ export function useTool<T extends Tool>(host: object, tool: T): T {
 }
 
 /**
- * Синоним useTool
- */
-export const registerTool = useTool
-
-/**
  * Выключает и забывает инструмент (по экземпляру или id)
  * @param host 
  * @param tool 

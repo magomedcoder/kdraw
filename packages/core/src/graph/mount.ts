@@ -1,10 +1,11 @@
 import '../tools/path-drag'
-import { xy } from '../surfaces/geo/index'
+import { toXY } from '../surfaces/geo/index'
 import { toXYBounds } from '../surfaces/geo/xy-bounds'
 import { polyline } from '../geometry-model/polyline'
 import { rectangle } from '../geometry-model/rectangle'
 import { circleMarker } from '../geometry-model/circle-marker'
 import { DomEvent } from '../kernel/dom/index'
+import type { KdrawEvent } from '../kernel/events'
 import { layoutToSceneXY, sceneToLayoutXY, type GraphPoint } from './coords'
 import { edgeLayoutPath } from './path'
 import type { GraphEdgeInput, GraphEdgeStyle, GraphMountHandlers, GraphMountHost, GraphNodeInput, GraphPortAnchor, GraphSceneInput, } from './types'
@@ -95,7 +96,7 @@ function makePolyline (path: GraphPoint[], style?: GraphEdgeStyle) {
   const merged = { ...DEFAULT_EDGE_STYLE, ...style }
   const xyList = path.map((p) => {
     const s = layoutToSceneXY(p.x, p.y)
-    return xy(s.x, s.y)
+    return toXY(s.x, s.y)
   })
   return polyline(xyList, merged)
 }
@@ -188,7 +189,7 @@ function placePorts (node: GraphNodeInput, ports: ReturnType<typeof circleMarker
     const a = anchors[i]
     if (!a) continue
     const s = layoutToSceneXY(node.x + a.x, node.y + a.y)
-    ports[i].setXY(xy(s.x, s.y))
+    ports[i].setXY(toXY(s.x, s.y)!)
   }
 }
 
@@ -273,7 +274,9 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
 
     for (const a of anchors) {
       const s = layoutToSceneXY(node.x + a.x, node.y + a.y)
-      const marker = circleMarker(xy(s.x, s.y), portStyle(node, Boolean(v.isRoot)))
+      const portXY = toXY(s.x, s.y)
+      if (!portXY) continue
+      const marker = circleMarker(portXY, portStyle(node, Boolean(v.isRoot)))
       const portKey = a.key
       marker.on('click', (e: unknown) => {
         DomEvent.stopPropagation(e as Event)
@@ -291,7 +294,7 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
       DomEvent.stopPropagation(e as Event)
       handlers.onNodeDblClick?.(node.id)
     })
-    body.on('contextmenu', (e: any) => {
+    body.on('contextmenu', (e: KdrawEvent & { originalEvent?: MouseEvent }) => {
       DomEvent.stopPropagation(e)
       DomEvent.preventDefault(e?.originalEvent || e)
       const oe = e?.originalEvent as MouseEvent | undefined
@@ -307,7 +310,9 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
           y: p.y
         }
       }
-      handlers.onNodeContextMenu?.(node.id, screen, oe || (e as MouseEvent))
+      if (oe) {
+        handlers.onNodeContextMenu?.(node.id, screen, oe)
+      }
       handlers.onNodeMenu?.(node.id, screen)
     })
 
@@ -337,7 +342,14 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
       hostAdd(host, p)
     }
     try {
-      if (node.draggable !== false) body.dragging?.enable?.()
+      if (node.draggable !== false) {
+        const dragging = (body as {
+          dragging?: {
+            enable?: () => void
+          }
+        }).dragging
+        dragging?.enable?.()
+      }
     } catch {
       
     }

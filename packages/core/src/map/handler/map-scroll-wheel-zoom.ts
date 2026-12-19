@@ -19,12 +19,6 @@ import * as Util from '../../kernel/util'
  * -- Сколько пикселей прокрутки ([kdraw.DomEvent.getWheelDelta]) соответствуют одному уровню zoom. Меньшее значение - быстрее масштабирование
  */
 
-Viewport.mergeOptions({
-  scrollWheelZoom: true,
-  wheelDebounceTime: 40,
-  wheelPxPerZoomLevel: 60
-})
-
 export interface ScrollWheelZoomHandler extends HandlerInstance {
   _map: ViewportInstance
   _delta: number
@@ -102,4 +96,3 @@ export class ScrollWheelZoom extends Handler {
 /**
  * Обработчик масштабирования колёсиком
  */
-Viewport.addInitHook('addHandler', 'scrollWheelZoom', ScrollWheelZoom)

@@ -2,7 +2,8 @@ import { SceneObject, type OverlayContent, type SceneViewport, type SceneObjectO
 import { FeatureGroup } from './feature-group'
 import { type PointExpression } from '../kernel/math/point'
 import * as Util from '../kernel/util'
-import { XY, toXY } from '../surfaces/geo/xy'
+import { XY, toXY, type XYExpression } from '../surfaces/geo/xy'
+import type { Point } from '../kernel/math/point'
 
 export interface UiOverlayOptions extends SceneObjectOptions {
   offset?: PointExpression
@@ -11,20 +12,20 @@ export interface UiOverlayOptions extends SceneObjectOptions {
 
 export interface UiOverlay extends SceneObject {
   options: UiOverlayOptions
-  _xy: any
+  _xy: XY
   _content?: OverlayContent
   _source?: SceneObject
   openOn(map?: SceneViewport): this
   close(): this
   toggle(layer?: SceneObject): this
   getXY(): XY
-  setXY(xy: any): this
+  setXY(xy: XYExpression): this
   getContent(): OverlayContent | undefined
   setContent(content: OverlayContent): this
   update(): this
   isOpen(): boolean
-  _prepareOpen(xy?: any): boolean
-  _getAnchor(): any
+  _prepareOpen(xy?: XYExpression): boolean
+  _getAnchor(): Point | PointExpression
 }
 
 /**
@@ -33,11 +34,11 @@ export interface UiOverlay extends SceneObject {
  */
 export class UiOverlay extends SceneObject {
   declare options: UiOverlayOptions
-  declare _xy: any
+  declare _xy: XY
   declare _content?: OverlayContent
   declare _source?: SceneObject
 
-  constructor(options?: any, source?: SceneObject) {
+  constructor(options?: UiOverlayOptions | XYExpression, source?: SceneObject) {
     super()
     if (options && (options instanceof XY || Util.isArray(options))) {
       this._xy = toXY(options as import('../surfaces/geo/xy').XYExpression)
@@ -85,7 +86,7 @@ export class UiOverlay extends SceneObject {
     return this._xy
   }
 
-  setXY(xy: any) {
+  setXY(xy: XYExpression) {
     this._xy = toXY(xy)
     if (this._map) {
       this.update()
@@ -111,7 +112,7 @@ export class UiOverlay extends SceneObject {
     return !!this._map && this._map.hasLayer(this)
   }
 
-  _prepareOpen(xy?: any) {
+  _prepareOpen(xy?: XYExpression) {
     let source: SceneObject | null | undefined = this._source
     if (!source!._map) {
       return false
@@ -119,7 +120,7 @@ export class UiOverlay extends SceneObject {
 
     if (source instanceof FeatureGroup) {
       source = null
-      const layers = this._source!._layers
+      const layers = (this._source as FeatureGroup)._layers
       for (const id in layers) {
         if (layers[id]._map) {
           source = layers[id]
@@ -132,13 +133,19 @@ export class UiOverlay extends SceneObject {
       this._source = source
     }
 
+    type Locatable = SceneObject & {
+      getCenter?: () => XY
+      getXY?: () => XY
+      getBounds?: () => { getCenter(): XY }
+    }
+    const loc = source as Locatable
     if (!xy) {
-      if (source!.getCenter) {
-        xy = source!.getCenter()
-      } else if (source!.getXY) {
-        xy = source!.getXY()
-      } else if (source!.getBounds) {
-        xy = source!.getBounds().getCenter()
+      if (loc.getCenter) {
+        xy = loc.getCenter()
+      } else if (loc.getXY) {
+        xy = loc.getXY()
+      } else if (loc.getBounds) {
+        xy = loc.getBounds().getCenter()
       } else {
         throw new Error('Не удалось получить XY исходного слоя.')
       }
@@ -147,12 +154,14 @@ export class UiOverlay extends SceneObject {
     return true
   }
 
-  _getAnchor(): any {
+  _getAnchor(): PointExpression {
     return [0, 0]
   }
 }
 
-UiOverlay.mergeOptions({
+UiOverlay.defaultOptions = {
+  ...(UiOverlay.defaultOptions ?? {}),
   offset: [0, 0],
   content: '',
-})
+
+}

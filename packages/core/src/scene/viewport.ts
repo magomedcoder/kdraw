@@ -1,5 +1,6 @@
 import * as Util from '../kernel/util'
-import { Evented } from '../kernel/events'
+import { Evented, type KdrawEvent, type KdrawEventHandlerFn } from '../kernel/events'
+import type { HandlerConstructor } from '../kernel/handler'
 import { EPSG3857 } from '../surfaces/geo/crs/crs-epsg3857'
 import { toXY, XY } from '../surfaces/geo/xy'
 import { toXYBounds, XYBounds } from '../surfaces/geo/xy-bounds'
@@ -10,18 +11,19 @@ import * as DomEvent from '../kernel/dom/dom-event'
 import * as DomUtil from '../kernel/dom/dom-util'
 import { areEventsDisabled, isClickDisabled, deleteKdrawId, getKdrawId } from '../kernel/dom/kdraw-el'
 import { PosAnimation, type PosTarget } from '../kernel/dom/pos-animation'
-import { canvas } from '../render/canvas'
-import { destroyWorldCompositor, getWorldCompositor, peekWorldCompositor } from '../render/compositor'
-import { paneToLayerOrder } from '../render/layer-order'
-import { Popup } from './popup'
-import { Tooltip } from './tooltip'
-import { zoomAnimEase, zoomAnimFrame } from './view-anim'
+import { destroyWorldCompositor, getWorldCompositor } from '../render/compositor'
+import { applyContainerShell } from '../kernel/dom/shell-style'
+import type { Popup } from './popup'
 import type { CRS } from '../surfaces/geo/crs/crs'
 import type { SceneObject } from './object'
 import type { Handler } from '../kernel/handler'
 import type { KdrawContextMenuHandler, KdrawContextMenuItem, KdrawEditableOptions } from '../types'
 import type { XYExpression } from '../surfaces/geo/xy'
+import type { XYBoundsExpression } from '../surfaces/geo/xy-bounds'
 import type { PointExpression } from '../kernel/math/point'
+import { viewportZoomAnim, type ViewportZoomAnim } from './viewport-zoom-anim'
+import { viewportPanes, type ViewportPanes } from './viewport-panes'
+import { viewportLayers, type ViewportLayers } from './viewport-layers'
 
 /**
  * Опции карты. 
@@ -54,6 +56,81 @@ export interface ViewportOptions {
 }
 
 /**
+ * Опции pan (panTo, panBy, fitBounds и тд)
+ */
+export interface ViewportPanOptions {
+  animate?: boolean
+  duration?: number
+  easeLinearity?: number
+  noMoveStart?: boolean
+  padding?: PointExpression
+  paddingTopLeft?: PointExpression
+  paddingBottomRight?: PointExpression
+}
+
+/**
+ * Опции zoom-анимации
+ */
+export interface ViewportZoomOptions {
+  animate?: boolean
+  noMoveStart?: boolean
+}
+
+/**
+ * Опции setView / fitBounds
+ */
+export interface ViewportSetViewOptions extends ViewportPanOptions {
+  reset?: boolean
+  animate?: boolean
+  zoom?: ViewportZoomOptions
+  pan?: ViewportPanOptions
+  duration?: number
+  maxZoom?: number
+  flyTo?: boolean
+}
+
+export interface ViewportInvalidateSizeOptions {
+  animate?: boolean
+  pan?: boolean
+  debounceMoveend?: boolean
+}
+
+export interface ViewportLocateOptions extends PositionOptions {
+  setView?: boolean
+  maxZoom?: number
+  watch?: boolean
+}
+
+export type ViewportMoveEventData = {
+  zoomAnim?: boolean
+  flyTo?: boolean
+  pinch?: boolean
+  panAnim?: boolean
+  round?: boolean
+}
+
+/**
+ * Границы для fit/fly: экземпляр, выражение или объект с getBounds (Layer)
+ */
+export type ViewportBoundsInput = XYBounds | XYBoundsExpression | {
+  getBounds(): XYBounds
+}
+
+function normalizeSetViewOptions(options?: ViewportSetViewOptions | true): ViewportSetViewOptions {
+  if (options === true) {
+    return { animate: true }
+  }
+  return options ?? {}
+}
+
+function viewportBoundsToXYBounds(bounds: ViewportBoundsInput): XYBounds {
+  if (typeof bounds === 'object' && bounds !== null && 'getBounds' in bounds && typeof (bounds as { getBounds(): XYBounds }).getBounds === 'function') {
+    return (bounds as { getBounds(): XYBounds }).getBounds()
+  }
+  return toXYBounds(bounds as XYBoundsExpression)
+}
+
+/**
  * Таймлайн zoom-анимации: центры в projected px стартового зума
  */
 type ZoomAnimState = {
@@ -67,15 +144,31 @@ type ZoomAnimState = {
 
 /**
  * Viewport: контейнер, CRS, слои, handlers.
- * Все методы (вид, состояние, преобразования, DOM-события, init, слои, рендерер, геолокация) объявлены прямо в теле класса - без Viewport.include (важно для HMR и типов).
+ * Вид / DOM / CRS - в теле класса; zoom-anim, panes, layers - Object.assign из viewport-*.ts.
  *
  * const map = kdraw.viewport(el, { 
  *   center: [55.755819, 37.617644],
  *   zoom: 12
  * })
  */
+/**
+ * Регистрируется из map/index - избегает цикла viewport <-> handlers
+ */
+type ViewportInstaller = (map: Viewport) => void
+let mapHandlersInstaller: ViewportInstaller | null = null
+let editableInstaller: ViewportInstaller | null = null
+
+export function setMapHandlersInstaller(fn: ViewportInstaller): void {
+  mapHandlersInstaller = fn
+}
+
+export function setEditableInstaller(fn: ViewportInstaller): void {
+  editableInstaller = fn
+}
+
+export interface Viewport extends ViewportZoomAnim, ViewportPanes, ViewportLayers {}
+
 export class Viewport extends Evented {
-  private _readyForInitHooks = false
 
   declare options: ViewportOptions
   declare _handlers: Handler[]
@@ -123,14 +216,6 @@ export class Viewport extends Evented {
   declare contextmenu?: KdrawContextMenuHandler
   declare _popup?: Popup | { options?: { closeOnEscapeKey?: boolean; autoClose?: boolean } }
 
-  callInitHooks(): void {
-    if (!this._readyForInitHooks) {
-      return
-    }
-
-    super.callInitHooks()
-  }
-
   constructor(id: string | HTMLElement, options?: ViewportOptions) {
     super()
     options = Util.setOptions(this, options)
@@ -162,31 +247,35 @@ export class Viewport extends Evented {
       this.setView(toXY(options.center!), options.zoom, { reset: true })
     }
 
-    this._readyForInitHooks = true
-    this.callInitHooks()
+    mapHandlersInstaller?.(this)
+    editableInstaller?.(this)
 
     this._addLayers(this.options.layers)
   }
 
-  setView(center?: any, zoom?: any, options?: any) {
+  setView(center?: XYExpression, zoom?: number, options?: ViewportSetViewOptions | true) {
+    const setOpts = normalizeSetViewOptions(options)
     zoom = zoom === undefined ? this._zoom : this._limitZoom(zoom)
-    center = this._limitCenter(toXY(center), zoom, this.options.maxBounds)
-    options = options || {}
+    const viewCenter = toXY(center ?? this.getCenter())!
+    const maxBounds = this.options.maxBounds != null ? toXYBounds(this.options.maxBounds) : null
+    center = this._limitCenter(viewCenter, zoom, maxBounds)
     // идущую zoom-анимацию не обрываем: _tryAnimatedZoom перенацелит её с текущего кадра
     this._stop(true)
-    if (this._loaded && !options.reset && options !== true) {
-      if (options.animate !== undefined) {
-        options.zoom = Util.extend({ animate: options.animate }, options.zoom)
-        options.pan = Util.extend({
-          animate: options.animate,
-          duration: options.duration
-        }, options.pan)
+    if (this._loaded && !setOpts.reset) {
+      if (setOpts.animate !== undefined) {
+        setOpts.zoom = Util.extend({
+          animate: setOpts.animate
+        }, setOpts.zoom)
+        setOpts.pan = Util.extend({
+          animate: setOpts.animate,
+          duration: setOpts.duration
+        }, setOpts.pan)
       }
 
       // пробуем анимировать pan или zoom
       const moved = (this._animatingZoom || this._zoom !== zoom)
-        ? this._tryAnimatedZoom(center, zoom, options.zoom)
-        : this._tryAnimatedPan(center, options.pan)
+        ? this._tryAnimatedZoom(center, zoom, setOpts.zoom)
+        : this._tryAnimatedPan(center, setOpts.pan)
 
       if (moved) {
         clearTimeout(this._sizeTimer)
@@ -195,14 +284,16 @@ export class Viewport extends Evented {
     }
 
     // анимация не стартовала - сбрасываем вид
-    this._resetView(center, zoom, options.pan && options.pan.noMoveStart)
+    this._resetView(center, zoom, setOpts.pan?.noMoveStart)
 
     return this
   }
 
-  setZoom(zoom?: any, options?: any) {
+  setZoom(zoom?: number, options?: ViewportZoomOptions) {
     if (!this._loaded) {
-      this._zoom = zoom
+      if (zoom !== undefined) {
+        this._zoom = zoom
+      }
       return this
     }
 
@@ -215,9 +306,9 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  zoomIn(delta?: any, options?: any) {
-    delta = delta || this.options.zoomDelta
-    return this.setZoom(this._getTargetZoom() + delta, options)
+  zoomIn(delta?: number, options?: ViewportZoomOptions) {
+    const step = (delta ?? this.options.zoomDelta) as number
+    return this.setZoom(this._getTargetZoom() + step, options)
   }
 
   /**
@@ -226,9 +317,9 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  zoomOut(delta?: any, options?: any) {
-    delta = delta || this.options.zoomDelta
-    return this.setZoom(this._getTargetZoom() - delta, options)
+  zoomOut(delta?: number, options?: ViewportZoomOptions) {
+    const step = (delta ?? this.options.zoomDelta) as number
+    return this.setZoom(this._getTargetZoom() - step, options)
   }
 
   /**
@@ -247,7 +338,7 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  setZoomAround(xy?: any, zoom?: any, options?: any) {
+  setZoomAround(xy?: XYExpression | Point, zoom?: number, options?: ViewportZoomOptions) {
     const scale = this.getZoomScale(zoom),
       viewHalf = this.getSize().divideBy(2),
       containerPoint = xy instanceof Point ? xy : this.xyToContainerPoint(xy),
@@ -258,9 +349,9 @@ export class Viewport extends Evented {
     return this.setView(newCenter, zoom, { zoom: options })
   }
 
-  _getBoundsCenterZoom(bounds?: any, options?: any) {
+  _getBoundsCenterZoom(bounds: ViewportBoundsInput, options?: ViewportSetViewOptions) {
     options = options || {}
-    bounds = bounds.getBounds ? bounds.getBounds() : toXYBounds(bounds)
+    bounds = viewportBoundsToXYBounds(bounds)
 
     let paddingTL = toPoint(options.paddingTopLeft || options.padding || [0, 0])
     let paddingBR = toPoint(options.paddingBottomRight || options.padding || [0, 0])
@@ -286,7 +377,7 @@ export class Viewport extends Evented {
     }
   }
 
-  fitBounds(bounds?: any, options?: any) {
+  fitBounds(bounds?: XYBoundsExpression, options?: ViewportSetViewOptions) {
 
     bounds = toXYBounds(bounds)
 
@@ -298,7 +389,7 @@ export class Viewport extends Evented {
     return this.setView(target.center, target.zoom, options)
   }
 
-  fitWorld(options?: any) {
+  fitWorld(options?: ViewportSetViewOptions) {
     return this.fitBounds([[-180, -90], [180, 90]], options)
   }
 
@@ -308,7 +399,7 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  panTo(center?: any, options?: any) { // XY
+  panTo(center?: XYExpression, options?: ViewportPanOptions) { // XY
     return this.setView(center, this._getTargetZoom(), { pan: options })
   }
 
@@ -318,8 +409,8 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  panBy(offset?: any, options?: any) {
-    offset = toPoint(offset).round()
+  panBy(offset?: PointExpression, options?: ViewportPanOptions) {
+    offset = toPoint(offset ?? [0, 0]).round()
     options = options || {}
 
     if (!offset.x && !offset.y) {
@@ -356,7 +447,7 @@ export class Viewport extends Evented {
     return this
   }
 
-  flyTo(targetCenter?: any, targetZoom?: any, options?: any) {
+  flyTo(targetCenter?: XYExpression, targetZoom?: number, options?: ViewportSetViewOptions) {
     options = options || {}
     if (options.animate === false) {
       return this.setView(targetCenter, targetZoom, options)
@@ -369,7 +460,7 @@ export class Viewport extends Evented {
     const size = this.getSize()
     const startZoom = this._zoom
 
-    targetCenter = toXY(targetCenter)
+    targetCenter = toXY(targetCenter ?? this.getCenter())!
     targetZoom = targetZoom === undefined ? startZoom : targetZoom
 
     const w0 = Math.max(size.x, size.y)
@@ -378,7 +469,7 @@ export class Viewport extends Evented {
     const rho = 1.42
     const rho2 = rho * rho
 
-    function r(i: any) {
+    function r(i: number) {
       const s1 = i ? -1 : 1
       const s2 = i ? w1 : w0
       const t1 = w1 * w1 - w0 * w0 + s1 * rho2 * rho2 * u1 * u1
@@ -391,29 +482,29 @@ export class Viewport extends Evented {
       return log
     }
 
-    function sinh(n: any) {
+    function sinh(n: number) {
       return (Math.exp(n) - Math.exp(-n)) / 2
     }
 
-    function cosh(n: any) {
+    function cosh(n: number) {
       return (Math.exp(n) + Math.exp(-n)) / 2
     }
 
-    function tanh(n: any) {
+    function tanh(n: number) {
       return sinh(n) / cosh(n)
     }
 
     const r0 = r(0)
 
-    function w(s: any) {
+    function w(s: number) {
       return w0 * (cosh(r0) / cosh(r0 + rho * s))
     }
 
-    function u(s: any) {
+    function u(s: number) {
       return w0 * (cosh(r0) * tanh(r0 + rho * s) - sinh(r0)) / rho2
     }
 
-    function easeOut(t: any) {
+    function easeOut(t: number) {
       return 1 - Math.pow(1 - t, 1.5)
     }
 
@@ -443,7 +534,10 @@ export class Viewport extends Evented {
     return this
   }
 
-  flyToBounds(bounds?: any, options?: any) {
+  flyToBounds(bounds?: ViewportBoundsInput, options?: ViewportSetViewOptions) {
+    if (bounds === undefined) {
+      return this
+    }
     const target = this._getBoundsCenterZoom(bounds, options)
     return this.flyTo(target.center, target.zoom, options)
   }
@@ -453,7 +547,7 @@ export class Viewport extends Evented {
    * @param bounds 
    * @returns 
    */
-  setMaxBounds(bounds?: any) {
+  setMaxBounds(bounds?: XYBoundsExpression | null) {
     bounds = toXYBounds(bounds)
 
     if (this.listens('moveend', this._panInsideMaxBounds)) {
@@ -474,7 +568,7 @@ export class Viewport extends Evented {
     return this.on('moveend', this._panInsideMaxBounds)
   }
 
-  setMinZoom(zoom?: any) {
+  setMinZoom(zoom?: number) {
     const oldZoom = this.options.minZoom
     this.options.minZoom = zoom
 
@@ -489,7 +583,7 @@ export class Viewport extends Evented {
     return this
   }
 
-  setMaxZoom(zoom?: any) {
+  setMaxZoom(zoom?: number) {
     const oldZoom = this.options.maxZoom
     this.options.maxZoom = zoom
 
@@ -510,7 +604,7 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  panInsideBounds(bounds?: any, options?: any) {
+  panInsideBounds(bounds?: XYBoundsExpression, options?: ViewportPanOptions) {
     this._enforcingBounds = true
     const center = this.getCenter(),
       newCenter = this._limitCenter(center, this._zoom, toXYBounds(bounds))
@@ -529,13 +623,13 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  panInside(xy?: any, options?: any) {
+  panInside(xy?: XYExpression, options?: ViewportPanOptions) {
     options = options || {}
 
     const paddingTL = toPoint(options.paddingTopLeft || options.padding || [0, 0])
     const paddingBR = toPoint(options.paddingBottomRight || options.padding || [0, 0])
     const pixelCenter = this.project(this.getCenter())
-    const pixelPoint = this.project(xy)
+    const pixelPoint = this.project(toXY(xy ?? this.getCenter())!)
     const pixelBounds = this.getPixelBounds()
     const paddedBounds = toBounds([pixelBounds.min!.add(paddingTL!), pixelBounds.max!.subtract(paddingBR!)])
     const paddedSize = paddedBounds!.getSize()
@@ -558,7 +652,7 @@ export class Viewport extends Evented {
    * @param options 
    * @returns 
    */
-  invalidateSize(options?: any) {
+  invalidateSize(options?: ViewportInvalidateSizeOptions | true) {
     if (!this._loaded) {
       return this
     }
@@ -617,7 +711,19 @@ export class Viewport extends Evented {
     return this._stop()
   }
 
-  _resetView(center?: any, zoom?: any, noMoveStart?: any) {
+  /**
+   * Сбрасывает вид к center/zoom без pan-анимации (публичный API)
+   * @param center 
+   * @param zoom 
+   * @param noMoveStart 
+   * @returns 
+   */
+  resetView(center?: XYExpression, zoom?: number, noMoveStart?: boolean): this {
+    this._resetView(center, zoom, noMoveStart)
+    return this
+  }
+
+  _resetView(center?: XYExpression, zoom?: number, noMoveStart?: boolean) {
     this._endZoomAnim()
     this._panPos = new Point(0, 0)
 
@@ -642,7 +748,7 @@ export class Viewport extends Evented {
     }
   }
 
-  _moveStart(zoomChanged?: any, noMoveStart?: any) {
+  _moveStart(zoomChanged?: boolean, noMoveStart?: boolean) {
     if (zoomChanged) {
       this.fire('zoomstart')
     }
@@ -654,14 +760,14 @@ export class Viewport extends Evented {
     return this
   }
 
-  _move(center?: any, zoom?: any, data?: any, supressEvent?: any) {
+  _move(center?: XYExpression, zoom?: number, data?: ViewportMoveEventData, supressEvent?: boolean) {
     if (zoom === undefined) {
       zoom = this._zoom
     }
     const zoomChanged = this._zoom !== zoom
 
     this._zoom = zoom
-    this._lastCenter = center
+    this._lastCenter = center !== undefined && center !== null ? toXY(center) : this._lastCenter
     this._pixelOrigin = this._getNewPixelOrigin(center)
 
     if (!supressEvent) {
@@ -676,7 +782,7 @@ export class Viewport extends Evented {
     return this
   }
 
-  _moveEnd(zoomChanged?: any) {
+  _moveEnd(zoomChanged?: boolean) {
     if (zoomChanged) {
       this.fire('zoomend')
     }
@@ -700,12 +806,12 @@ export class Viewport extends Evented {
     return this
   }
 
-  _rawPanBy(offset?: any) {
-    this._panPos = this._panPos.subtract(toPoint(offset))
+  _rawPanBy(offset?: PointExpression) {
+    this._panPos = this._panPos.subtract(toPoint(offset ?? [0, 0]))
   }
 
   _panInsideMaxBounds() {
-    if (!this._enforcingBounds) {
+    if (!this._enforcingBounds && this.options.maxBounds) {
       this.panInsideBounds(this.options.maxBounds)
     }
   }
@@ -717,18 +823,19 @@ export class Viewport extends Evented {
    * @param bounds 
    * @returns 
    */
-  _limitCenter(center?: any, zoom?: any, bounds?: any) {
+  _limitCenter(center: XYExpression, zoom?: number, bounds?: XYBounds | null): XY {
+    const xyCenter = toXY(center)!
     if (!bounds) {
-      return center
+      return xyCenter
     }
 
-    const centerPoint = this.project(center, zoom)
+    const centerPoint = this.project(xyCenter, zoom)
     const viewHalf = this.getSize().divideBy(2)
     const viewBounds = new Bounds(centerPoint.subtract(viewHalf), centerPoint.add(viewHalf))
     const offset = this._getBoundsOffset(viewBounds, bounds, zoom)
 
     if (Math.abs(offset.x) <= 1 && Math.abs(offset.y) <= 1) {
-      return center
+      return xyCenter
     }
 
     return this.unproject(centerPoint.add(offset), zoom)
@@ -740,24 +847,25 @@ export class Viewport extends Evented {
    * @param bounds 
    * @returns 
    */
-  _limitOffset(offset?: any, bounds?: any) {
+  _limitOffset(offset: Point, bounds?: XYBounds | XYBoundsExpression | null) {
     if (!bounds) {
       return offset
     }
 
+    const maxBounds = toXYBounds(bounds)
     const viewBounds = this.getPixelBounds()
     const newBounds = new Bounds(viewBounds.min!.add(offset), viewBounds.max!.add(offset))
 
-    return offset.add(this._getBoundsOffset(newBounds, bounds))
+    return offset.add(this._getBoundsOffset(newBounds, maxBounds))
   }
 
-  _getBoundsOffset(pxBounds?: any, maxBounds?: any, zoom?: any) {
+  _getBoundsOffset(pxBounds: Bounds, maxBounds: XYBounds, zoom?: number) {
     const projectedMaxBounds = toBounds(
       this.project(maxBounds.getNorthEast(), zoom),
       this.project(maxBounds.getSouthWest(), zoom)
     ),
-    minOffset = projectedMaxBounds!.min!.subtract(pxBounds.min),
-    maxOffset = projectedMaxBounds!.max!.subtract(pxBounds.max),
+    minOffset = projectedMaxBounds!.min!.subtract(pxBounds.min!),
+    maxOffset = projectedMaxBounds!.max!.subtract(pxBounds.max!),
 
     dx = this._rebound(minOffset.x, -maxOffset.x),
     dy = this._rebound(minOffset.y, -maxOffset.y)
@@ -765,170 +873,27 @@ export class Viewport extends Evented {
     return new Point(dx, dy)
   }
 
-  _rebound(left?: any, right?: any) {
-    return left + right > 0 ?
-      Math.round(left - right) / 2 :
-      Math.max(0, Math.ceil(left)) - Math.max(0, Math.floor(right))
+  _rebound(left?: number, right?: number) {
+    const l = left ?? 0
+    const r = right ?? 0
+    return l + r > 0 ?
+      Math.round(l - r) / 2 :
+      Math.max(0, Math.ceil(l)) - Math.max(0, Math.floor(r))
   }
 
-  _limitZoom(zoom?: any) {
+  _limitZoom(zoom?: number) {
     const min = this.getMinZoom()
     const max = this.getMaxZoom()
     const snap = this.options.zoomSnap as number
+    let z = zoom ?? this._zoom
     if (snap) {
-      zoom = Math.round(zoom / snap) * snap
+      z = Math.round(z / snap) * snap
     }
 
-    return Math.max(min, Math.min(max, zoom))
+    return Math.max(min, Math.min(max, z))
   }
 
-  _tryAnimatedPan(center?: any, options?: any) {
-    // разница нового и текущего центра в пикселях
-    const offset = this._getCenterOffset(center)._trunc()
-
-    if ((options && options.animate) !== true && !this.getSize().contains(offset)) {
-      return false
-    }
-
-    this.panBy(offset, options)
-
-    return true
-  }
-
-  _nothingToAnimate() {
-    return !this._loaded
-  }
-
-  _tryAnimatedZoom(center?: any, zoom?: any, options?: any) {
-    options = options || {}
-
-    if (!this._zoomAnimated || options.animate === false || this._nothingToAnimate() ||
-      Math.abs(zoom - this._zoom) > (this.options.zoomAnimationThreshold as number)) {
-      this._endZoomAnim()
-      return false
-    }
-
-    // offset - pixel-координаты origin zoom относительно текущего центра
-    const scale = this.getZoomScale(zoom)
-    const offset = this._getCenterOffset(center)._divideBy(1 - 1 / scale)
-
-    if (options.animate !== true && !this.getSize().contains(offset)) {
-      this._endZoomAnim()
-      return false
-    }
-
-    if (!this._animatingZoom) {
-      this._moveStart(true, options.noMoveStart || false)
-    }
-    this._animateZoom(center, zoom, true)
-
-    return true
-  }
-
-  /**
-   * Zoom-анимация на rAF: каждый кадр - _move на промежуточные center/zoom ({ zoomAnim: true }),
-   * layers и canvas перерисовываются по move.
-   * Вызов во время анимации перенацеливает её с текущего кадра.
-   * @param center целевой центр
-   * @param zoom целевой zoom
-   * @param startAnim false - только перенацелить уже идущую анимацию
-   * @param noUpdate прокидывается в zoomanim (GridLayer не перестраивает уровни)
-   */
-  _animateZoom(center?: any, zoom?: any, startAnim?: any, noUpdate?: any) {
-    if (!this._loaded || (!startAnim && !this._animatingZoom)) {
-      return
-    }
-
-    const fromZoom = this._zoom
-    this._zoomAnim = {
-      fromZoom,
-      from: this.project(this.getCenter(), fromZoom),
-      to: this.project(center, fromZoom),
-      scale: this.getZoomScale(zoom, fromZoom),
-      start: Date.now(),
-      duration: Math.max(0, Number(this.options.zoomAnimationDuration ?? 0.25)) * 1000,
-    }
-
-    this._animatingZoom = true
-    // center/zoom после окончания анимации
-    this._animateToCenter = center
-    this._animateToZoom = zoom
-
-    this.fire('zoomanim', {
-      center: center,
-      zoom: zoom,
-      noUpdate: noUpdate
-    })
-
-    if (!this._tempFireZoomEvent) {
-      this._tempFireZoomEvent = fromZoom !== zoom
-    }
-
-    Util.cancelAnimFrame(this._zoomAnimFrame)
-    this._zoomAnimFrame = Util.requestAnimFrame(this._zoomAnimStep, this)
-  }
-
-  _zoomAnimStep() {
-    const anim = this._zoomAnim
-    if (!this._animatingZoom || !anim) {
-      return
-    }
-
-    const t = anim.duration ? (Date.now() - anim.start) / anim.duration : 1
-    if (t >= 1) {
-      this._endZoomAnim()
-      return
-    }
-
-    this._zoomAnimFrame = Util.requestAnimFrame(this._zoomAnimStep, this)
-    const f = zoomAnimFrame(anim.from, anim.to, anim.scale, zoomAnimEase(t))
-    this._move(
-      this.unproject(new Point(f.x, f.y), anim.fromZoom),
-      this.getScaleZoom(f.scale, anim.fromZoom),
-      { zoomAnim: true }
-    )
-  }
-
-  /**
-   * Доводит zoom-анимацию до цели: финальный _move + zoom/move/zoomend/moveend
-   * @returns 
-   */
-  _endZoomAnim() {
-    if (!this._animatingZoom) {
-      return
-    }
-
-    this._cancelZoomAnim()
-    this._move(this._animateToCenter, this._animateToZoom, undefined, true)
-
-    if (this._tempFireZoomEvent) {
-      this.fire('zoom')
-    }
-    delete this._tempFireZoomEvent
-
-    this.fire('move')
-
-    this._moveEnd(true)
-  }
-
-  /**
-   * Снимает zoom-анимацию без событий (remove)
-   */
-  _cancelZoomAnim() {
-    Util.cancelAnimFrame(this._zoomAnimFrame)
-    this._zoomAnimFrame = undefined
-    delete this._zoomAnim
-    this._animatingZoom = false
-  }
-
-  /**
-   * Geolocation API: при успехе - [locationfound], при ошибке - [locationerror].
-   * Опционально выставляет вид по координатам (точность) или fitWorld при сбое.
-   * Без HTTPS в современных браузерах не работает (Chrome 50+).
-   * @param options 
-   * @returns 
-   */
-  locate(options?: any) {
+  locate(options?: ViewportLocateOptions) {
     options = this._locateOptions = Util.extend({
       timeout: 10000,
       watch: false
@@ -970,13 +935,13 @@ export class Viewport extends Evented {
     return this
   }
 
-  _handleGeolocationError(error?: any) {
+  _handleGeolocationError(error?: GeolocationPositionError | { code: number; message?: string }) {
     if (!getKdrawId(this._container)) {
       return
     }
 
-    const c = error.code
-    const message = error.message || (c === 1 ? 'permission denied' : (c === 2 ? 'position unavailable' : 'timeout'))
+    const c = error!.code
+    const message = error!.message || (c === 1 ? 'permission denied' : (c === 2 ? 'position unavailable' : 'timeout'))
 
     if (this._locateOptions?.setView && !this._loaded) {
       this.fitWorld()
@@ -988,8 +953,8 @@ export class Viewport extends Evented {
     })
   }
 
-  _handleGeolocationResponse(pos?: any) {
-    if (!getKdrawId(this._container)) {
+  _handleGeolocationResponse(pos?: GeolocationPosition) {
+    if (!getKdrawId(this._container) || !pos) {
       return
     }
 
@@ -1004,15 +969,16 @@ export class Viewport extends Evented {
       this.setView(xy, options.maxZoom ? Math.min(zoom, options.maxZoom as number) : zoom)
     }
 
-    const data: any = {
+    const data: Record<string, unknown> = {
       xy: xy,
       bounds: bounds,
       timestamp: pos.timestamp
     }
 
-    for (const i in pos.coords) {
-      if (typeof pos.coords[i] === 'number') {
-        data[i] = pos.coords[i]
+    for (const key of Object.keys(pos.coords) as (keyof GeolocationCoordinates)[]) {
+      const value = pos.coords[key]
+      if (typeof value === 'number') {
+        data[key] = value
       }
     }
 
@@ -1051,7 +1017,7 @@ export class Viewport extends Evented {
       : this.options.maxZoom) as number
   }
 
-  getBoundsZoom(bounds?: any, inside?: any, padding?: any) {
+  getBoundsZoom(bounds?: XYBoundsExpression, inside?: boolean, padding?: PointExpression) {
     // (XYBounds[, Boolean, Point]) -> число
     bounds = toXYBounds(bounds)
     padding = toPoint(padding || [0, 0])
@@ -1089,7 +1055,7 @@ export class Viewport extends Evented {
     return this._size.clone()
   }
 
-  getPixelBounds(center?: any, zoom?: any) {
+  getPixelBounds(center?: XYExpression, zoom?: number) {
     const topLeftPoint = this._getTopLeftPoint(center, zoom)
     return new Bounds(topLeftPoint, topLeftPoint.add(this.getSize()))
   }
@@ -1111,49 +1077,6 @@ export class Viewport extends Evented {
    * @param pane 
    * @returns HTMLElement pane или undefined, если такого DOM-pane нет
    */
-  getPane(pane?: string | HTMLElement): HTMLElement | undefined {
-    if (typeof pane !== 'string') {
-      return pane
-    }
-    return this._panes[pane]
-  }
-
-  /**
-   * Логический z pane для world canvas.
-   * Inline style.zIndex pane (app compat) имеет приоритет.
-   * @param name 
-   * @returns 
-   */
-  getPaneOrder(name?: string): number {
-    const key = name || 'overlayPane'
-    const z = parseFloat(this._panes[key]?.style.zIndex ?? '')
-    if (Number.isFinite(z)) {
-      return z
-    }
-    return this._paneOrder[key] ?? paneToLayerOrder(key)
-  }
-
-  /**
-   * Задать логический z pane без DOM (DOM-pane, если уже есть, получает тот же z-index)
-   * @param name 
-   * @param order 
-   * @returns 
-   */
-  setPaneOrder(name: string, order: number) {
-    this._paneOrder[name] = order
-    const pane = this._panes[name]
-    if (pane) {
-      pane.dataset.kdrawOrder = String(order)
-      pane.style.zIndex = String(order)
-    }
-    peekWorldCompositor(this)?.scheduleRedraw()
-    return this
-  }
-
-  getPanes() {
-    return this._panes
-  }
-
   getContainer() {
     return this._container
   }
@@ -1198,14 +1121,14 @@ export class Viewport extends Evented {
     return !this._panPos.equals([0, 0])
   }
 
-  _getTopLeftPoint(center?: any, zoom?: any) {
+  _getTopLeftPoint(center?: XYExpression, zoom?: number) {
     const pixelOrigin = center && zoom !== undefined ?
       this._getNewPixelOrigin(center, zoom) :
       this.getPixelOrigin()!
     return pixelOrigin.subtract(this._panPos)
   }
 
-  _getNewPixelOrigin(center?: any, zoom?: any) {
+  _getNewPixelOrigin(center?: XYExpression, zoom?: number) {
     const viewHalf = this.getSize()._divideBy(2)
     return this.project(center, zoom)._subtract(viewHalf)._add(this._panPos)._round()
   }
@@ -1219,7 +1142,7 @@ export class Viewport extends Evented {
    * @param xy 
    * @returns 
    */
-  _getCenterOffset(xy?: any) {
+  _getCenterOffset(xy?: XYExpression) {
     return this.xyToLayerPoint(xy).subtract(this._getCenterLayerPoint())
   }
 
@@ -1246,13 +1169,13 @@ export class Viewport extends Evented {
     return this.options.crs!.pointToXY(toPoint(point!), zoom)
   }
 
-  layerPointToXY(point?: any) {
-    const projectedPoint = toPoint(point).add(this.getPixelOrigin()!)
+  layerPointToXY(point?: PointExpression) {
+    const projectedPoint = toPoint(point ?? [0, 0]).add(this.getPixelOrigin()!)
     return this.unproject(projectedPoint)
   }
 
-  xyToLayerPoint(xy?: any) {
-    const projectedPoint = this.project(toXY(xy))._round()
+  xyToLayerPoint(xy?: XYExpression) {
+    const projectedPoint = this.project(toXY(xy ?? this.getCenter())!)._round()
     return projectedPoint._subtract(this.getPixelOrigin()!)
   }
 
@@ -1268,29 +1191,29 @@ export class Viewport extends Evented {
     return this.options.crs!.distance!(toXY(xy1!), toXY(xy2!))
   }
 
-  containerPointToLayerPoint(point?: any) {
-    return toPoint(point).subtract(this._panPos)
+  containerPointToLayerPoint(point?: PointExpression) {
+    return toPoint(point ?? [0, 0]).subtract(this._panPos)
   }
 
-  layerPointToContainerPoint(point?: any) {
-    return toPoint(point).add(this._panPos)
+  layerPointToContainerPoint(point?: PointExpression) {
+    return toPoint(point ?? [0, 0]).add(this._panPos)
   }
 
-  containerPointToXY(point?: any) {
-    const layerPoint = this.containerPointToLayerPoint(toPoint(point))
+  containerPointToXY(point?: PointExpression) {
+    const layerPoint = this.containerPointToLayerPoint(point)
     return this.layerPointToXY(layerPoint)
   }
 
-  xyToContainerPoint(xy?: any) {
-    return this.layerPointToContainerPoint(this.xyToLayerPoint(toXY(xy)))
+  xyToContainerPoint(xy?: XYExpression) {
+    return this.layerPointToContainerPoint(this.xyToLayerPoint(xy))
   }
 
-  _xyToNewLayerPoint(xy?: any, zoom?: any, center?: any) {
+  _xyToNewLayerPoint(xy?: XYExpression, zoom?: number, center?: XYExpression) {
     const topLeft = this._getNewPixelOrigin(center, zoom)
     return this.project(xy, zoom)._subtract(topLeft)
   }
 
-  _xyBoundsToNewLayerBounds(xyBounds?: any, zoom?: any, center?: any) {
+  _xyBoundsToNewLayerBounds(xyBounds: XYBounds, zoom?: number, center?: XYExpression) {
     const topLeft = this._getNewPixelOrigin(center, zoom)
     return toBounds([
       this.project(xyBounds.getSouthWest(), zoom)._subtract(topLeft),
@@ -1300,11 +1223,11 @@ export class Viewport extends Evented {
     ])
   }
 
-  mouseEventToContainerPoint(e?: any) {
-    return DomEvent.getMousePosition(e, this._container)
+  mouseEventToContainerPoint(e?: DomEvent.PointerPositionSource) {
+    return DomEvent.getMousePosition(e ?? { clientX: 0, clientY: 0 }, this._container)
   }
 
-  mouseEventToLayerPoint(e?: any) {
+  mouseEventToLayerPoint(e?: DomEvent.PointerPositionSource) {
     return this.containerPointToLayerPoint(this.mouseEventToContainerPoint(e))
   }
 
@@ -1313,11 +1236,11 @@ export class Viewport extends Evented {
    * @param e 
    * @returns 
    */
-  mouseEventToXY(e?: any) {
+  mouseEventToXY(e?: DomEvent.PointerPositionSource) {
     return this.layerPointToXY(this.mouseEventToLayerPoint(e))
   }
 
-  _initEvents(remove?: any) {
+  _initEvents(remove?: boolean) {
     this._targets = {}
     this._targets[Util.stamp(this._container)] = this
 
@@ -1379,22 +1302,22 @@ export class Viewport extends Evented {
     }
   }
 
-  _findEventTargets(e?: any, type?: any) {
-    let targets: any[] = []
-    let target: any
+  _findEventTargets(e?: Event | KdrawEvent, type?: string) {
+    let targets: Evented[] = []
+    let target: Evented | this | undefined
     let isHover = type === 'mouseout' || type === 'mouseover'
-    let src = e.target
+    let src = (e as Event | undefined)?.target as Node | null | undefined
     let dragging = false
 
     while (src) {
-      target = this._targets[Util.stamp(src)]
-      if (target && (type === 'click' || type === 'preclick') && this._draggableMoved(target)) {
+      target = this._targets[Util.stamp(src as Element)]
+      if (target && (type === 'click' || type === 'preclick') && this._draggableMoved(target as SceneObject)) {
         dragging = true
         break
       }
 
-      if (target && target instanceof Evented && target.listens(type, true)) {
-        if (isHover && !DomEvent.isExternalTarget(src, e)) {
+      if (target && target instanceof Evented && type !== undefined && target.listens(type, true)) {
+        if (isHover && e && !DomEvent.isExternalTarget(src as Element, e as MouseEvent)) {
           break
         }
         targets.push(target)
@@ -1405,34 +1328,35 @@ export class Viewport extends Evented {
       if (src === this._container) {
         break
       }
-      src = src.parentNode
+      src = src.parentNode as Node | null
     }
 
-    if (!targets.length && !dragging && !isHover && this.listens(type, true)) {
+    if (!targets.length && !dragging && !isHover && type && this.listens(type, true)) {
       targets = [this]
     }
 
     return targets
   }
 
-  _isClickDisabled(el?: any) {
-    while (el && el !== this._container) {
-      if (el.nodeType === 1 && isClickDisabled(el as HTMLElement)) {
+  _isClickDisabled(el?: EventTarget | null) {
+    let node = el as Node | null | undefined
+    while (node && node !== this._container) {
+      if (node.nodeType === 1 && isClickDisabled(node as HTMLElement)) {
         return true
       }
-      el = el.parentNode
+      node = node.parentNode
     }
   }
 
-  _handleDOMEvent(e?: any) {
+  _handleDOMEvent(e: Event) {
     const el = e.target
-    if (!this._loaded || (el?.nodeType === 1 && areEventsDisabled(el as HTMLElement)) || e.type === 'click' && this._isClickDisabled(el)) {
+    if (!this._loaded || (el instanceof Node && el.nodeType === 1 && areEventsDisabled(el as HTMLElement)) || e.type === 'click' && this._isClickDisabled(el)) {
       return
     }
 
     const { type } = e
 
-    if (type === 'mousedown') {
+    if (type === 'mousedown' && el instanceof HTMLElement) {
       // без outline при клике по focusable-элементу
       DomUtil.preventOutline(el)
     }
@@ -1440,10 +1364,11 @@ export class Viewport extends Evented {
     this._fireDOMEvent(e, type)
   }
 
-  _fireDOMEvent(e?: any, type?: any, canvasTargets?: any) {
-    const domEvent = e?.originalEvent instanceof Event ? e.originalEvent : e
+  _fireDOMEvent(e: Event | KdrawEvent, type?: string, canvasTargets?: SceneObject[]) {
+    const kEvt = e as KdrawEvent
+    const domEvent = (kEvt.originalEvent instanceof Event ? kEvt.originalEvent : e) as Event
 
-    if (e.type === 'click') {
+    if (e.type === 'click' && domEvent instanceof MouseEvent) {
       const synth = {
         type: 'preclick',
         target: domEvent.target,
@@ -1459,14 +1384,14 @@ export class Viewport extends Evented {
         buttons: domEvent.buttons,
         detail: domEvent.detail,
         originalEvent: domEvent,
-      }
+      } as unknown as Event
       this._fireDOMEvent(synth, 'preclick', canvasTargets)
     }
 
-    let targets = this._findEventTargets(e, type)
+    let targets: Evented[] = this._findEventTargets(e, type)
 
-    if (canvasTargets) {
-      const filtered = [] // только target с подписчиками на тип
+    if (canvasTargets && type) {
+      const filtered: Evented[] = [] // только target с подписчиками на тип
       for (let i = 0; i < canvasTargets.length; i++) {
         if (canvasTargets[i].listens(type, true)) {
           filtered.push(canvasTargets[i])
@@ -1484,31 +1409,38 @@ export class Viewport extends Evented {
     }
 
     const target = targets[0]
-    const data: any = {
+    const data: KdrawEvent = {
+      type: type!,
+      target,
       originalEvent: domEvent,
     }
 
     if (e.type !== 'keypress' && e.type !== 'keydown' && e.type !== 'keyup') {
-      const isMarker = target.getXY && (!target._radius || target._radius <= 10)
+      const sceneTarget = target as SceneObject & { getXY?: () => XY; _radius?: number }
+      const isMarker = sceneTarget.getXY && (!sceneTarget._radius || sceneTarget._radius <= 10)
       data.containerPoint = isMarker
-        ? this.xyToContainerPoint(target.getXY())
-        : this.mouseEventToContainerPoint(e)
-      data.layerPoint = this.containerPointToLayerPoint(data.containerPoint)
-      data.xy = isMarker ? target.getXY() : this.layerPointToXY(data.layerPoint)
+        ? this.xyToContainerPoint(sceneTarget.getXY!())
+        : this.mouseEventToContainerPoint(domEvent as MouseEvent)
+      data.layerPoint = this.containerPointToLayerPoint(data.containerPoint as Point)
+      data.xy = isMarker ? sceneTarget.getXY!() : this.layerPointToXY(data.layerPoint as Point)
     }
 
     for (let i = 0; i < targets.length; i++) {
-      targets[i].fire(type, data, true)
-      if (data.originalEvent._stopped ||
-        (targets[i].options.bubblingMouseEvents === false && Util.indexOf(this._mouseEvents, type) !== -1)) {
+      targets[i].fire(type!, data, true)
+      if ((data.originalEvent as (Event & { _stopped?: boolean }) | undefined)?._stopped ||
+        ((targets[i] as SceneObject).options?.bubblingMouseEvents === false && type && Util.indexOf(this._mouseEvents, type) !== -1)) {
         return
       }
     }
   }
 
-  _draggableMoved(obj?: any) {
-    obj = obj.dragging && obj.dragging.enabled() ? obj : this
-    return (obj.dragging && obj.dragging.moved()) || (this.boxZoom && this.boxZoom.moved())
+  _draggableMoved(obj?: SceneObject | this) {
+    type DragHost = { dragging?: { enabled?(): boolean; moved?(): boolean } }
+    let host: DragHost = (obj as DragHost) ?? this
+    if (!host.dragging?.enabled?.()) {
+      host = this
+    }
+    return Boolean(host.dragging?.moved?.()) || Boolean(this.boxZoom?.moved())
   }
 
   _onPanTransitionStep() {
@@ -1519,16 +1451,17 @@ export class Viewport extends Evented {
     this.fire('moveend')
   }
 
-  addHandler(name?: any, HandlerClass?: any) {
+  addHandler(name: string, HandlerClass: HandlerConstructor) {
     if (!HandlerClass) {
       return this
     }
 
-    const handler = this[name] = new HandlerClass(this)
+    const handler = new HandlerClass(this)
+    ;(this as Viewport & Record<string, Handler>)[name] = handler
 
     this._handlers.push(handler)
 
-    if (this.options[name]) {
+    if ((this.options as Record<string, unknown>)[name]) {
       handler.enable()
     }
 
@@ -1609,9 +1542,9 @@ export class Viewport extends Evented {
 
     DomUtil.addClass(
       container, 'kdraw-container' +
-      (Browser.touch ? ' kdraw-touch' : '') +
-      (Browser.safari ? ' kdraw-safari' : '')
+      (Browser.touch ? ' kdraw-touch' : '')
     )
+    applyContainerShell(container)
 
     const position = DomUtil.getStyle(container, 'position')
 
@@ -1622,15 +1555,6 @@ export class Viewport extends Evented {
     this._initPanes()
     // DOM shell: container + один canvas (render/compositor)
     getWorldCompositor(this)
-  }
-
-  _initPanes() {
-    // z-order слоёв логический (render/layer-order): tile 200, overlay 400, marker 600.
-    // Весь встроенный контент рисуется в один canvas на container (render/compositor), tooltip/popup/box-zoom/меню - UI-проход того же кадра, всегда поверх world painters.
-    // tilePane/overlayPane/markerPane - только имена порядка, DOM не создаётся.
-    this._panes = {}
-    this._paneOrder = {}
-    this._paneRenderers = {}
   }
 
   _clearHandlers() {
@@ -1645,11 +1569,14 @@ export class Viewport extends Evented {
    * @param context 
    * @returns 
    */
-  whenReady(callback?: any, context?: any) {
+  whenReady(callback: (e: { target: Viewport }) => void, context?: object) {
     if (this._loaded) {
       callback.call(context || this, { target: this })
     } else {
-      this.on('load', callback, context)
+      const onLoad: KdrawEventHandlerFn = () => {
+        callback.call(context || this, { target: this })
+      }
+      this.on('load', onLoad, context)
     }
     return this
   }
@@ -1660,245 +1587,12 @@ export class Viewport extends Evented {
    * @param layer 
    * @returns 
    */
-  getRenderer(layer?: SceneObject) {
-    // Использовать этот экземпляр Renderer для пути.
-    // Имеет приоритет над [рендерером по умолчанию] карты.
-    let renderer = (layer?.options.renderer as SceneObject | undefined)
-      || this._getPaneRenderer(layer?.options.pane as string | undefined)
-      || this.options.renderer
-      || this._renderer
-
-    if (!renderer) {
-      renderer = this._renderer = this._createRenderer()
-    }
-
-    if (!this.hasLayer(renderer)) {
-      this.addLayer(renderer)
-    }
-    return renderer
-  }
-
-  _getPaneRenderer(name?: string): SceneObject | false | undefined {
-    if (name === 'overlayPane' || name === undefined) {
-      return false
-    }
-
-    let renderer = this._paneRenderers[name]
-    if (renderer === undefined) {
-      renderer = this._createRenderer({ pane: name })
-      this._paneRenderers[name] = renderer
-    }
-    return renderer
-  }
-
-  _createRenderer(options?: any) {
-    // Все `Path` рисуются только через Canvas-рендерер.
-    return canvas(options)
-  }
-
-  /**
-   * DOM-pane для app HTML: div на container (по умолчанию), z-index = логический order (getPaneOrder)
-   * относительно единственного canvas (z = LAYER_ORDER.tile).
-   * Pane не двигается при pan/zoom:
-   * контент позиционируйте в container-координатах (xyToContainerPoint) и обновляйте на move/zoom.
-   * Только ради z-order pane не создавайте - используйте setPaneOrder:
-   * world-слои в DOM-pane не монтируются и между painters canvas он не встаёт.
-   * @param name 
-   * @param container родитель pane (по умолчанию container карты)
-   * @returns 
-   */
-  createPane(name?: string, container?: HTMLElement) {
-    const className = 'kdraw-pane' + (name ? ' kdraw-' + name.replace('Pane', '') + '-pane' : '')
-    const pane = DomUtil.create('div', className, container || this._container)
-
-    if (name) {
-      this._panes[name] = pane
-      const order = this._paneOrder[name] ?? paneToLayerOrder(name)
-      this._paneOrder[name] = order
-      pane.dataset.kdrawOrder = String(order)
-      pane.style.zIndex = String(order)
-    }
-    return pane
-  }
-
-  /**
-   * Добавляет слой на карту
-   * @param layer 
-   * @returns 
-   */
-  addLayer(layer: SceneObject) {
-    if (!layer._layerAdd) {
-      throw new Error('Переданный объект не является слоем SceneObject.')
-    }
-
-    const id = Util.stamp(layer)
-    if (this._layers[id]) {
-      return this
-    }
-    this._layers[id] = layer
-
-    layer._mapToAdd = this
-
-    if (layer.beforeAdd) {
-      layer.beforeAdd(this)
-    }
-
-    this.whenReady(layer._layerAdd, layer)
-
-    return this
-  }
-
-  /**
-   * Удаляет слой с карты
-   * @param layer 
-   * @returns 
-   */
-  removeLayer(layer: SceneObject | number) {
-    const id = typeof layer === 'number' ? layer : Util.stamp(layer)
-    const existing = this._layers[id]
-
-    if (!existing) {
-      return this
-    }
-
-    if (this._loaded) {
-      existing.onRemove?.(this)
-    }
-
-    delete this._layers[id]
-
-    if (this._loaded) {
-      this.fire('layerremove', { layer: existing })
-      existing.fire('remove')
-    }
-
-    existing._map = existing._mapToAdd = null
-
-    return this
-  }
-
-  /**
-   * true, если слой сейчас на карте
-   * @param layer 
-   * @returns 
-   */
-  hasLayer(layer: SceneObject | number) {
-    const id = typeof layer === 'number' ? layer : Util.stamp(layer)
-    return id in this._layers
-  }
-
-  eachLayer(method: (layer: SceneObject) => void, context?: unknown) {
-    for (const i in this._layers) {
-      method.call(context, this._layers[i])
-    }
-    return this
-  }
-
-  _addLayers(layers?: SceneObject | SceneObject[]) {
-    const list = layers ? (Util.isArray(layers) ? layers : [layers]) : []
-
-    for (let i = 0, len = list.length; i < len; i++) {
-      this.addLayer(list[i])
-    }
-  }
-
-  _addZoomLimit(layer?: any) {
-    if (!isNaN(layer.options.maxZoom) || !isNaN(layer.options.minZoom)) {
-      this._zoomBoundLayers[Util.stamp(layer)] = layer
-      this._updateZoomLevels()
-    }
-  }
-
-  _removeZoomLimit(layer?: any) {
-    const id = Util.stamp(layer)
-
-    if (this._zoomBoundLayers[id]) {
-      delete this._zoomBoundLayers[id]
-      this._updateZoomLevels()
-    }
-  }
-
-  _updateZoomLevels() {
-    let minZoom = Infinity
-    let maxZoom = -Infinity
-    let oldZoomSpan = this._getZoomSpan()
-
-    for (const i in this._zoomBoundLayers) {
-      const { options } = this._zoomBoundLayers[i]
-      minZoom = options.minZoom === undefined ? minZoom : Math.min(minZoom, options.minZoom)
-      maxZoom = options.maxZoom === undefined ? maxZoom : Math.max(maxZoom, options.maxZoom)
-    }
-
-    this._layersMaxZoom = maxZoom === -Infinity ? undefined : maxZoom
-    this._layersMinZoom = minZoom === Infinity ? undefined : minZoom
-
-    // Срабатывает при изменении числа уровней зума из‑за добавления или удаления слоя
-    if (oldZoomSpan !== this._getZoomSpan()) {
-      this.fire('zoomlevelschange')
-    }
-
-    if (this.options.maxZoom === undefined && this._layersMaxZoom != null && this.getZoom() > this._layersMaxZoom) {
-      this.setZoom(this._layersMaxZoom)
-    }
-    if (this.options.minZoom === undefined && this._layersMinZoom != null && this.getZoom() < this._layersMinZoom) {
-      this.setZoom(this._layersMinZoom)
-    }
-  }
-
-  _initOverlay(OverlayClass?: any, content?: any, xy?: any, options?: any) {
-    let overlay = content
-    if (!(overlay instanceof OverlayClass)) {
-      overlay = new OverlayClass(options).setContent(content)
-    }
-    if (xy) {
-      overlay.setXY(xy)
-    }
-    return overlay
-  }
-
-  /**
-   * Открывает popup, закрывая предыдущий (одно окно за раз).
-   * Создаёт popup с контентом и опциями в указанной точке.
-   * @param popup 
-   * @param xy 
-   * @param options 
-   * @returns 
-   */
-  openPopup(popup?: any, xy?: any, options?: any) {
-    this._initOverlay(Popup, popup, xy, options).openOn(this)
-
-    return this
-  }
-
-  /**
-   * Закрывает popup из [openPopup] (или переданный)
-   * @param popup 
-   * @returns 
-   */
-  closePopup(popup?: any) {
-    popup = popup !== undefined ? popup : this._popup
-    if (popup) {
-      popup.close()
-    }
-    return this
-  }
-
-  openTooltip(tooltip?: any, xy?: any, options?: any) {
-    this._initOverlay(Tooltip, tooltip, xy, options).openOn(this)
-    return this
-  }
-
-  closeTooltip(tooltip?: any) {
-    tooltip.close()
-    return this
-  }
-
   _mouseEvents = ['click', 'dblclick', 'mouseover', 'mouseout', 'contextmenu'] as const
 }
 
-Viewport.prototype.options = Viewport.prototype.options || {}
+Object.assign(Viewport.prototype, viewportZoomAnim, viewportPanes, viewportLayers)
 
-Viewport.mergeOptions({
+Viewport.defaultOptions = {
   crs: EPSG3857,
   center: undefined,
   zoom: undefined,
@@ -1916,8 +1610,33 @@ Viewport.mergeOptions({
   zoomSnap: 1, // Кратность зума после fitBounds / pinch (0 = без snap)
   zoomDelta: 1,
   trackResize: true,
-  closePopupOnClick: true
-})
+  closePopupOnClick: true,
+  // обработчики карты
+  dragging: true,
+  inertia: true,
+  inertiaDeceleration: 3400,
+  inertiaMaxSpeed: Infinity,
+  easeLinearity: 0.2,
+  worldCopyJump: false,
+  maxBoundsViscosity: 0.0,
+  keyboard: true,
+  keyboardPanDelta: 80,
+  scrollWheelZoom: true,
+  wheelDebounceTime: 40,
+  wheelPxPerZoomLevel: 60,
+  doubleClickZoom: true,
+  boxZoom: true,
+  // Зависят от Browser (после загрузки модуля)
+  touchZoom: Browser.touch,
+  bounceAtZoomLimits: true,
+  tapHold: Browser.touchNative && Browser.safari && Browser.mobile,
+  tapTolerance: 15,
+  // edit / context menu
+  contextmenuItems: [] as import('../types').KdrawContextMenuItem[],
+  editToolsClass: undefined,
+  editable: false,
+  editOptions: {},
+}
 
 /**
  * Фабрика карты: DOM id или элемент + опции

@@ -1,3 +1,4 @@
+import type { KdrawEvent } from '../kernel/events'
 import type { XY } from '../surfaces/geo/xy'
 import type { CanvasHandleOptions } from '../geometry-model/marker/canvas-handle'
 import type { EditableEvent, EditXY, EditRing, VertexEditor } from './editors/types'
@@ -25,7 +26,7 @@ export class VertexIcon {
   }
 }
 
-kdraw.Editable.VertexIcon = VertexIcon as any
+kdraw.Editable.VertexIcon = VertexIcon as unknown as typeof kdraw.Editable.VertexIcon
 
 export class TouchVertexIcon extends VertexIcon {
   constructor(options?: { iconSize?: [number, number]; className?: string }) {
@@ -36,7 +37,7 @@ export class TouchVertexIcon extends VertexIcon {
   }
 }
 
-kdraw.Editable.TouchVertexIcon = TouchVertexIcon as any
+kdraw.Editable.TouchVertexIcon = TouchVertexIcon as unknown as typeof kdraw.Editable.TouchVertexIcon
 
 /**
  * Маркеры вершин и средних точек для редактирования линий (canvas)
@@ -68,7 +69,7 @@ export class VertexMarker extends kdraw.CanvasHandle {
     this.setZIndexOffset(editor.tools._lastZIndex + 1)
   }
 
-  onAdd(map: unknown) {
+  onAdd(map: import('../scene/object').SceneViewport) {
     super.onAdd(map)
     this.on('drag', this.onDrag)
     this.on('dragstart', this.onDragStart)
@@ -82,7 +83,7 @@ export class VertexMarker extends kdraw.CanvasHandle {
     this.addMiddleMarkers()
   }
 
-  onRemove(map: unknown) {
+  onRemove(map: import('../scene/object').SceneViewport) {
     if (this.middleMarker) {
       this.middleMarker.delete()
     }
@@ -290,15 +291,19 @@ export class VertexMarker extends kdraw.CanvasHandle {
 
 }
 
-VertexMarker.mergeOptions({
+VertexMarker.defaultOptions = {
+  ...(VertexMarker.defaultOptions ?? {}),
   draggable: true,
-})
+
+}
 
 kdraw.Editable.VertexMarker = VertexMarker
-kdraw.Editable.mergeOptions({
+kdraw.Editable.defaultOptions = {
+  ...(kdraw.Editable.defaultOptions ?? {}),
   // Класс инструментов редактирования (editToolsClass)
   vertexMarkerClass: kdraw.Editable.VertexMarker
-})
+
+}
 
 /**
  *  До super() this недоступен, поэтому точку считаем по аргументам
@@ -393,13 +398,14 @@ export class MiddleMarker extends kdraw.CanvasHandle {
     super.onRemove(map)
   }
 
-  onMiddleActivate(originalEvent: any) {
+  onMiddleActivate(originalEvent: KdrawEvent) {
     if (this._hidden || (this.options.opacity ?? 1) === 0) {
       return
     }
+    const domEvent = (originalEvent.originalEvent ?? originalEvent) as MouseEvent
     const xy = this.getXY() as EditXY
     const e: EditableEvent = {
-      originalEvent: originalEvent?.originalEvent || originalEvent,
+      originalEvent: domEvent,
       xy,
     }
     kdraw.Editable.makeCancellable(e)
@@ -412,8 +418,8 @@ export class MiddleMarker extends kdraw.CanvasHandle {
     const marker = this.editor.addVertexMarker(e.xy, this.xys)
     this.editor.onNewVertex(marker)
     this.delete()
-    const pe = originalEvent?.originalEvent || originalEvent
-    if (pe && typeof marker.adoptPointerDrag === 'function' && pe.pointerId != null) {
+    const pe = domEvent as MouseEvent & Partial<PointerEvent>
+    if (typeof marker.adoptPointerDrag === 'function' && pe.pointerId != null) {
       marker.adoptPointerDrag(pe as PointerEvent)
     }
   }
@@ -428,18 +434,22 @@ export class MiddleMarker extends kdraw.CanvasHandle {
 
 }
 
-MiddleMarker.mergeOptions({
+MiddleMarker.defaultOptions = {
+  ...(MiddleMarker.defaultOptions ?? {}),
   opacity: 0.5,
   className: 'middle',
   draggable: false,
-})
+
+}
 
 kdraw.Editable.MiddleMarker = MiddleMarker
-kdraw.Editable.mergeOptions({
+kdraw.Editable.defaultOptions = {
+  ...(kdraw.Editable.defaultOptions ?? {}),
 
   /**
    * Класс средней вершины: пользователь тянет её, чтобы добавить точку на отрезке
    */
   middleMarkerClass: kdraw.Editable.MiddleMarker
 
-})
+
+}

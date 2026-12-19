@@ -1,16 +1,48 @@
-import { Evented, type Evented as IEvented } from '../kernel/events'
+import { Evented, type Evented as IEvented, type KdrawEvent, type KdrawEventHandlerFn, type KdrawEventHandlerFnMap } from '../kernel/events'
 import type { Viewport } from './viewport'
 import * as Util from '../kernel/util'
+import * as DomEvent from '../kernel/dom/dom-event'
 import type { Popup, PopupOptions } from './popup'
 import type { Tooltip, TooltipOptions } from './tooltip'
+import type { UiOverlay } from './ui-overlay'
 import type { KdrawContextMenuItem, KdrawLayerContextMenuOptions } from '../types'
+import type { XYExpression } from '../surfaces/geo/xy'
+
+type PopupConstructor = typeof Popup
+type TooltipConstructor = typeof Tooltip
+let PopupClass: PopupConstructor | null = null
+let TooltipClass: TooltipConstructor | null = null
+
+export function setPopupClass(cls: PopupConstructor): void {
+  PopupClass = cls
+}
+
+export function setTooltipClass(cls: TooltipConstructor): void {
+  TooltipClass = cls
+}
+
+function requirePopupClass(): PopupConstructor {
+  if (!PopupClass) {
+    throw new Error('Класс Popup ещё не зарегистрирован')
+  }
+
+  return PopupClass
+}
+
+function requireTooltipClass(): TooltipConstructor {
+  if (!TooltipClass) {
+    throw new Error('Класс Tooltip ещё не зарегистрирован')
+  }
+
+  return TooltipClass
+}
 
 export interface SceneObjectOptions {
   pane?: string
   bubblingMouseEvents?: boolean
   minZoom?: number
   maxZoom?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export type SceneViewport = InstanceType<typeof Viewport>
@@ -45,7 +77,7 @@ export interface SceneObject extends IEvented {
   getEvents?(): Record<string, Function>
   bindPopup(content: OverlayContent | Popup, options?: PopupOptions): this
   unbindPopup(): this
-  openPopup(xy?: unknown): this
+  openPopup(xy?: XYExpression): this
   closePopup(): this
   togglePopup(): this
   isPopupOpen(): boolean
@@ -53,16 +85,28 @@ export interface SceneObject extends IEvented {
   getPopup(): Popup | null | undefined
   bindTooltip(content: OverlayContent | Tooltip, options?: TooltipOptions): this
   unbindTooltip(): this
-  openTooltip(xy?: unknown): this
+  openTooltip(xy?: XYExpression): this
   closeTooltip(): this
   toggleTooltip(): this
   isTooltipOpen(): boolean
   setTooltipContent(content: OverlayContent | Tooltip): this
   getTooltip(): Tooltip | null | undefined
-  [key: string]: any
 }
 
 export type SceneObjectConstructor = typeof SceneObject
+
+
+function isFeatureGroupLayer(layer: SceneObject): layer is SceneObject & {
+  getLayers(): SceneObject[]
+  setStyle(style: unknown): unknown
+} {
+  const candidate = layer as SceneObject & {
+    getLayers?: unknown
+    setStyle?: unknown
+  }
+  return typeof candidate.getLayers === 'function' && typeof candidate.setStyle === 'function'
+}
+
 
 /**
  * Базовый слой карты.
@@ -123,7 +167,7 @@ export class SceneObject extends Evented implements IEvented {
   
   bindContextMenu(options: KdrawLayerContextMenuOptions): this {
     Util.setOptions(this, options as Util.AnyObject)
-    this._initContextMenu()
+    this.initContextMenu()
     return this
   }
 
@@ -160,7 +204,10 @@ export class SceneObject extends Evented implements IEvented {
     this.addContextMenuItem(item)
   }
 
-  _initContextMenu() {
+  /**
+   * Подписывает слой на contextmenu (публичный API)
+   */
+  initContextMenu() {
     this._items = []
     this.on('contextmenu', this._showContextMenu, this)
   }
@@ -219,9 +266,245 @@ export class SceneObject extends Evented implements IEvented {
       cm.showAllItems()
     }
   }
+
+  _initOverlay(OverlayClass: PopupConstructor | TooltipConstructor, old: UiOverlay | null | undefined, content: unknown, options?: object): UiOverlay {
+    if (content instanceof OverlayClass) {
+      Util.setOptions(content, options as Util.AnyObject | undefined)
+      ;(content as Popup)._source = this
+      return content as UiOverlay
+    }
+    const overlay = (old && !options) ? old : new OverlayClass(options as ConstructorParameters<PopupConstructor>[0], this)
+    overlay.setContent(content as OverlayContent)
+    return overlay
+  }
+
+  bindPopup(content: OverlayContent | Popup, options?: PopupOptions): this {
+    this._popup = this._initOverlay(requirePopupClass(), this._popup, content, options) as Popup
+    if (!this._popupHandlersAdded) {
+      this.on({
+        click: this._openPopup,
+        keypress: this._onKeyPress,
+        remove: this.closePopup,
+        move: this._movePopup
+      })
+      this._popupHandlersAdded = true
+    }
+    return this
+  }
+
+  unbindPopup(): this {
+    if (this._popup) {
+      this.off({
+        click: this._openPopup,
+        keypress: this._onKeyPress,
+        remove: this.closePopup,
+        move: this._movePopup
+      })
+      this._popupHandlersAdded = false
+      this._popup = null
+    }
+    return this
+  }
+
+  openPopup(xy?: XYExpression): this {
+    if (this._popup) {
+      if (!isFeatureGroupLayer(this)) {
+        this._popup._source = this
+      }
+      if (this._popup._prepareOpen(xy ?? (this._xy as XYExpression | undefined))) {
+        this._popup.openOn(this._map!)
+      }
+    }
+    return this
+  }
+
+  closePopup(): this {
+    if (this._popup) {
+      this._popup.close()
+    }
+    return this
+  }
+
+  togglePopup(): this {
+    if (this._popup) {
+      this._popup.toggle(this)
+    }
+    return this
+  }
+
+  isPopupOpen(): boolean {
+    return this._popup ? this._popup.isOpen() : false
+  }
+
+  setPopupContent(content: OverlayContent | Popup): this {
+    if (this._popup) {
+      this._popup.setContent(content as OverlayContent)
+    }
+    return this
+  }
+
+  getPopup(): Popup | null | undefined {
+    return this._popup
+  }
+
+  _openPopup(e: KdrawEvent) {
+    if (!this._popup || !this._map) {
+      return
+    }
+    DomEvent.stop(e as unknown as Event)
+
+    const target = (e.layer || e.target) as SceneObject & { _renderer?: unknown }
+    const isPath = !!(target && target._renderer)
+    if (this._popup._source === target && !isPath) {
+      if (this._map.hasLayer(this._popup)) {
+        this.closePopup()
+      } else {
+        this.openPopup(e.xy as XYExpression | undefined)
+      }
+      return
+    }
+    this._popup._source = target
+    this.openPopup(e.xy as XYExpression | undefined)
+  }
+
+  _movePopup(e: KdrawEvent) {
+    this._popup!.setXY(e.xy as XYExpression)
+  }
+
+  _onKeyPress(e: KdrawEvent) {
+    const original = e.originalEvent as KeyboardEvent | undefined
+    if (original?.key === 'Enter') {
+      this._openPopup(e)
+    }
+  }
+
+  bindTooltip(content: OverlayContent | Tooltip, options?: TooltipOptions): this {
+    if (this._tooltip && this.isTooltipOpen()) {
+      this.unbindTooltip()
+    }
+
+    this._tooltip = this._initOverlay(requireTooltipClass(), this._tooltip, content, options) as Tooltip
+    this._initTooltipInteractions()
+
+    if (this._tooltip.options.permanent && this._map && this._map.hasLayer(this)) {
+      this.openTooltip()
+    }
+
+    return this
+  }
+
+  unbindTooltip(): this {
+    if (this._tooltip) {
+      this._initTooltipInteractions(true)
+      this.closeTooltip()
+      this._tooltip = null
+    }
+    return this
+  }
+
+  _initTooltipInteractions(remove?: boolean) {
+    if (!remove && this._tooltipHandlersAdded) {
+      return
+    }
+    const onOff = remove ? 'off' : 'on'
+    const events: Record<string, KdrawEventHandlerFn> = {
+      remove: this.closeTooltip as unknown as KdrawEventHandlerFn,
+      move: this._moveTooltip
+    }
+    if (!this._tooltip!.options.permanent) {
+      events.mouseover = this._openTooltip
+      events.mouseout = this.closeTooltip as unknown as KdrawEventHandlerFn
+      events.click = this._openTooltip
+    } else {
+      events.add = this._openTooltip
+    }
+    if (this._tooltip!.options.sticky) {
+      events.mousemove = this._moveTooltip
+    }
+    if (onOff === 'on') {
+      this.on(events)
+    } else {
+      this.off(events)
+    }
+    this._tooltipHandlersAdded = !remove
+  }
+
+  openTooltip(xy?: XYExpression): this {
+    if (this._tooltip) {
+      if (!isFeatureGroupLayer(this)) {
+        this._tooltip._source = this
+      }
+      if (this._tooltip._prepareOpen(xy)) {
+        this._tooltip.openOn(this._map!)
+      }
+    }
+    return this
+  }
+
+  closeTooltip(): this {
+    if (this._tooltip) {
+      this._tooltip.close()
+    }
+    return this
+  }
+
+  toggleTooltip(): this {
+    if (this._tooltip) {
+      this._tooltip.toggle(this)
+    }
+    return this
+  }
+
+  isTooltipOpen(): boolean {
+    return !!this._tooltip?.isOpen()
+  }
+
+  setTooltipContent(content: OverlayContent | Tooltip): this {
+    if (this._tooltip) {
+      this._tooltip.setContent(content as OverlayContent)
+    }
+    return this
+  }
+
+  getTooltip(): Tooltip | null | undefined {
+    return this._tooltip
+  }
+
+  _openTooltip(e: KdrawEvent) {
+    if (!this._tooltip || !this._map) {
+      return
+    }
+
+    const map = this._map
+    if (map.dragging?.moving?.() && !this._openOnceFlag) {
+      this._openOnceFlag = true
+      const that = this
+      map.once('moveend', function() {
+        that._openOnceFlag = false
+        that._openTooltip(e)
+      })
+      return
+    }
+
+    this._tooltip._source = (e.layer || e.target) as SceneObject
+    this.openTooltip(this._tooltip.options.sticky ? (e.xy as XYExpression | undefined) : undefined)
+  }
+
+  _moveTooltip(e: KdrawEvent) {
+    let xy = e.xy as XYExpression | undefined
+    if (this._tooltip!.options.sticky && e.originalEvent) {
+      const containerPoint = this._map!.mouseEventToContainerPoint(e.originalEvent as MouseEvent)
+      const layerPoint = this._map!.containerPointToLayerPoint(containerPoint)
+      xy = this._map!.layerPointToXY(layerPoint)
+    }
+    if (xy != null) {
+      this._tooltip!.setXY(xy)
+    }
+  }
+
 }
 
-SceneObject.prototype.options = {
+SceneObject.defaultOptions = {
   pane: 'overlayPane',
   bubblingMouseEvents: true
 }

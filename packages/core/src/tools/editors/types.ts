@@ -1,3 +1,4 @@
+import type { AnyObject } from '../../kernel/util'
 import type { XY, XYExpression } from '../../surfaces/geo/xy'
 import type { XYBounds } from '../../surfaces/geo/xy-bounds'
 import type { SceneObject } from '../../scene/object'
@@ -24,11 +25,10 @@ export type EditablePolygonEditor = PolygonEditor
 export type VertexEditor = PathEditor & Partial<Pick<PolylineEditor, 'splitShape' | 'continueForward' | 'continueBackward'>>
 
 /**
- * XY вершины: update патчится в attach.ts, __vertex ставит VertexMarker
+ * XY вершины: update - метод XY; __vertex ставит VertexMarker
  */
 export type EditXY = XY & {
   __vertex?: EditableVertexMarker
-  update(xy: XYExpression): EditXY
 }
 
 /**
@@ -38,7 +38,7 @@ export type EditRing = EditXY[]
 
 /**
  * Контур или вложенные контуры: Polyline [], multi [[]], Polygon [[]] (с дырками), multi-polygon [[[]]].
- * Глубина известна только в рантайме.
+ * Глубина известна только в рантайме - оставляем any[]: TS не выражает переменную вложенность без каскада ошибок в editors.
  */
 export type EditShape = any[]
 
@@ -62,7 +62,7 @@ export type EditableEventHandler = (e: EditableEvent) => unknown
 
 export type EditableEventMap = Record<string, EditableEventHandler>
 
-export interface EditorOptions extends KdrawEditableOptions {
+export interface EditorOptions extends KdrawEditableOptions, AnyObject {
   editTools?: Editable & KdrawEditableOptions['editTools']
   skipMiddleMarkers?: boolean
 }

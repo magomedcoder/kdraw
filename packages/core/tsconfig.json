@@ -23,6 +23,6 @@
   ],
   "exclude": [
     "src/**/*.test.ts",
-    "test"
+    "tests"
   ]
 }

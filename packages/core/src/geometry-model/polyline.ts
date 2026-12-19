@@ -6,6 +6,7 @@ import { XY, toXY } from '../surfaces/geo/xy'
 import { Bounds } from '../kernel/math/bounds'
 import { Point } from '../kernel/math/point'
 import { getFeature, xysToCoords } from '../scene/geo-json-convert'
+import type { GeoJsonObject } from '../scene/geo-json-types'
 import { createEditor, disableEdit, editEnabled, enableEdit, keepEditable, onEditableAdd, polylineIsInXYs, polylineShapeAt, toggleEdit } from '../tools/editable-host'
 import type { EditableViewport } from '../tools/editors/types'
 import type { BaseEditor } from '../tools/editors/base-editor'
@@ -17,15 +18,17 @@ export interface PolylineOptions extends PathOptions {
   noClip?: boolean
 }
 
+type ClosestLayerPoint = Point & { distance?: number }
+
 export interface Polyline extends Path {
   options: PolylineOptions
-  getXYs(): any
-  setXYs(xys: any): this
+  getXYs(): EditShape
+  setXYs(xys: EditShape): this
   isEmpty(): boolean
-  closestLayerPoint(p: any): any
-  getCenter(): any
+  closestLayerPoint(p: Point): ClosestLayerPoint | null
+  getCenter(): XY
   getBounds(): XYBounds
-  addXY(xy: any, xys?: any): this
+  addXY(xy: XYExpression, xys?: EditShape): this
 }
 
 export type PolylineConstructor = typeof Polyline
@@ -36,7 +39,7 @@ export type PolylineConstructor = typeof Polyline
  */
 export class Polyline extends Path implements Polyline {
   declare options: PolylineOptions
-  declare _xys: any
+  declare _xys: EditShape
   declare _bounds: XYBounds
   declare _parts: Point[][]
   declare _rings: Point[][]
@@ -44,9 +47,13 @@ export class Polyline extends Path implements Polyline {
   declare _pxBounds?: Bounds
   declare editor?: BaseEditor
 
-  constructor(xys?: any, options?: PolylineOptions) {
+  constructor(xys?: EditShape, options?: PolylineOptions) {
     super()
     Util.setOptions(this, options)
+    keepEditable(this)
+    if (this.options.contextmenu) {
+      this.initContextMenu()
+    }
     this._setXYs(xys)
   }
 
@@ -54,7 +61,7 @@ export class Polyline extends Path implements Polyline {
     return this._xys
   }
 
-  setXYs(xys: any) {
+  setXYs(xys: EditShape) {
     this._setXYs(xys)
     return this.redraw()
   }
@@ -103,25 +110,25 @@ export class Polyline extends Path implements Polyline {
     return this._bounds
   }
 
-  addXY(xy: any, xys?: any[]) {
-    const shape: any[] = xys || this._defaultShape()
+  addXY(xy: XYExpression, xys?: EditShape) {
+    const shape: EditShape = xys || this._defaultShape()
     xy = toXY(xy)
     shape.push(xy)
     this._bounds.extend(xy)
     return this.redraw()
   }
 
-  _setXYs(xys: any) {
+  _setXYs(xys?: EditShape) {
     this._bounds = new XYBounds([])
-    this._xys = this._convertXYs(xys)
+    this._xys = this._convertXYs(xys ?? [])
   }
 
   _defaultShape() {
     return LineUtil.isFlat(this._xys) ? this._xys : this._xys[0]
   }
 
-  _convertXYs(xys: any): any {
-    const result: any[] = []
+  _convertXYs(xys: EditShape): EditShape {
+    const result: EditShape = []
     const flat = LineUtil.isFlat(xys)
 
     for (let i = 0, len = xys.length; i < len; i++) {
@@ -129,7 +136,7 @@ export class Polyline extends Path implements Polyline {
         result[i] = toXY(xys[i])
         this._bounds.extend(result[i])
       } else {
-        result[i] = this._convertXYs(xys[i])
+        result[i] = this._convertXYs(xys[i] as EditShape)
       }
     }
 
@@ -161,7 +168,7 @@ export class Polyline extends Path implements Polyline {
     ])
   }
 
-  _projectXys(xys: any, result: Point[][], projectedBounds: Bounds) {
+  _projectXys(xys: EditShape, result: Point[][], projectedBounds: Bounds) {
     const flat = xys[0] instanceof XY
     const len = xys.length
     let i, ring
@@ -267,7 +274,7 @@ export class Polyline extends Path implements Polyline {
   toGeoJSON(precision?: number) {
     const multi = !LineUtil.isFlat(this._xys)
     const coords = xysToCoords(this._xys, multi ? 1 : 0, false, precision)
-    return getFeature(this, {
+    return getFeature(this as { feature?: GeoJsonObject }, {
       type: (multi ? 'Multi' : '') + 'LineString',
       coordinates: coords
     })
@@ -313,15 +320,13 @@ export class Polyline extends Path implements Polyline {
   }
 }
 
-Polyline.addInitHook(function(this: Polyline) {
-  keepEditable(this)
-})
-
-Polyline.prototype.options = Util.extend({}, Path.prototype.options, {
+Polyline.defaultOptions = {
+  ...(Path.defaultOptions ?? {}),
+  
   smoothFactor: 1.0,
   noClip: false
-})
+}
 
-export function polyline(xys?: any, options?: PolylineOptions): Polyline {
+export function polyline(xys?: EditShape, options?: PolylineOptions): Polyline {
   return new Polyline(xys, options)
 }

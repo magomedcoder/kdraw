@@ -99,7 +99,7 @@ export class PolylineEditor extends PathEditor {
     }
     const first = shape.slice(0, index + 1)
     const second = shape.slice(index)
-    second[0] = kdraw.xy(second[0].x, second[0].y, second[0].alt) as EditRing[number]
+    second[0] = kdraw.toXY(second[0].x, second[0].y, second[0].alt) as EditRing[number]
     this.feature._xys.splice(shapeIndex, 1, first, second)
     this.refresh()
     this.reset()

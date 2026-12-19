@@ -577,7 +577,7 @@ export class Canvas extends Renderer {
   }
 
   _fireEvent(layers: CanvasPathLayer[] | false, e: MouseEvent, type?: string) {
-    this._map!._fireDOMEvent(e, type || e.type, layers)
+    this._map!._fireDOMEvent(e, type || e.type, layers === false ? undefined : (layers as import('../scene/object').SceneObject[]))
   }
 
   _bringToFront(layer: CanvasPathLayer) {

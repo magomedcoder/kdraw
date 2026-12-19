@@ -74,7 +74,7 @@ type UiOwner = {
 type UiMap = SceneViewport & {
   getSize(): Point
   getContainer(): HTMLElement
-  xyToContainerPoint(xy: any): Point
+  xyToContainerPoint(xy: import('../surfaces/geo/xy').XYExpression): Point
   mouseEventToContainerPoint(e: MouseEvent): Point
 }
 

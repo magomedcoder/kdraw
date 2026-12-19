@@ -75,9 +75,3 @@ export class Document extends FeatureGroup {
 export function createDocument(objects?: SceneObject[], options?: DocumentOptions): Document {
   return new Document(objects, options)
 }
-
-/**
- * Короткий алиас createDocument.
- * Экспортируется под именем document только как named export модуля (глобальный DOM document внутри файла не затеняется).
- */
-export { createDocument as document }

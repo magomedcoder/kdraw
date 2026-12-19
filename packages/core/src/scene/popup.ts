@@ -1,7 +1,8 @@
 import { UiOverlay, type UiOverlayOptions } from './ui-overlay'
 import * as DomEvent from '../kernel/dom/dom-event'
 import { toPoint, type PointExpression } from '../kernel/math/point'
-import { SceneObject, type SceneViewport } from './object'
+import { setPopupClass, type SceneObject, type SceneViewport } from './object'
+import { XY, type XYExpression } from '../surfaces/geo/xy'
 import { Path } from '../geometry-model/path'
 import * as Util from '../kernel/util'
 import { getCanvasUi } from '../render/canvas-ui'
@@ -106,7 +107,8 @@ export class Popup extends UiOverlay {
   }
 
   _getAnchor() {
-    return toPoint(this._source && this._source._getPopupAnchor ? this._source._getPopupAnchor() : [0, 0])
+    const src = this._source as (SceneObject & { _getPopupAnchor?: () => PointExpression }) | undefined
+    return toPoint(src?._getPopupAnchor ? src._getPopupAnchor() : [0, 0])
   }
 
   private _syncCanvasPopup = () => {
@@ -168,7 +170,8 @@ export class Popup extends UiOverlay {
   }
 }
 
-Popup.mergeOptions({
+Popup.defaultOptions = {
+  ...(Popup.defaultOptions ?? {}),
   offset: [0, 7],
   maxWidth: 300,
   autoPan: true,
@@ -179,12 +182,15 @@ Popup.mergeOptions({
   closeButton: true,
   autoClose: true,
   closeOnEscapeKey: true,
-})
 
-export function popup(options?: PopupOptions | any, source?: SceneObject): Popup
-
-export function popup(xy: any, options?: PopupOptions): Popup
-
-export function popup(options?: any, source?: any): Popup {
-  return new Popup(options, source)
 }
+
+export function popup(a?: PopupOptions | XYExpression, b?: PopupOptions | SceneObject): Popup {
+  if (a && (a instanceof XY || Util.isArray(a))) {
+    // Второй аргумент при xy
+    return new Popup(a, b as unknown as SceneObject)
+  }
+  return new Popup(a, b as SceneObject | undefined)
+}
+
+setPopupClass(Popup)

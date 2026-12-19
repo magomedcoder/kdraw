@@ -1,21 +1,19 @@
 import { Polygon } from './polygon'
 import { type PolygonOptions } from './polygon'
 import { toXYBounds } from '../surfaces/geo/xy-bounds'
-import { type XYBounds } from '../surfaces/geo/xy-bounds'
+import { type XYBounds, type XYBoundsExpression } from '../surfaces/geo/xy-bounds'
 
-export interface RectangleOptions extends PolygonOptions {
-  [key: string]: any
-}
+export interface RectangleOptions extends PolygonOptions {}
 
 export interface Rectangle extends Polygon {
   options: RectangleOptions
-  setBounds(xyBounds: XYBounds | any): this
+  setBounds(xyBounds: XYBoundsExpression): this
 }
 
 export type RectangleConstructor = typeof Rectangle
 
 export class Rectangle extends Polygon {
-  constructor(xyBounds: XYBounds | any, options?: RectangleOptions) {
+  constructor(xyBounds: XYBoundsExpression, options?: RectangleOptions) {
     const bounds = toXYBounds(xyBounds)
     const xys = [
       bounds.getSouthWest(),
@@ -26,11 +24,11 @@ export class Rectangle extends Polygon {
     super(xys, options)
   }
 
-  setBounds(xyBounds: XYBounds | any) {
+  setBounds(xyBounds: XYBoundsExpression) {
     return this.setXYs(this._boundsToXYs(xyBounds))
   }
 
-  _boundsToXYs(xyBounds: XYBounds | any) {
+  _boundsToXYs(xyBounds: XYBoundsExpression) {
     xyBounds = toXYBounds(xyBounds)
     return [
       xyBounds.getSouthWest(),
@@ -41,6 +39,6 @@ export class Rectangle extends Polygon {
   }
 }
 
-export function rectangle(xyBounds: XYBounds | any, options?: RectangleOptions): Rectangle {
+export function rectangle(xyBounds: XYBoundsExpression, options?: RectangleOptions): Rectangle {
   return new Rectangle(xyBounds, options)
 }

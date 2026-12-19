@@ -14,50 +14,55 @@ const pEvent: Record<string, string> = {
   touchend: POINTER_UP,
   touchcancel: POINTER_CANCEL
 }
-const handle: Record<string, (handler: (e: any) => void, e: any) => void> = {
+const handle: Record<string, (handler: (e: PointerEvent) => void, e: PointerEvent) => void> = {
   touchstart: _onPointerStart,
   touchmove: _handlePointer,
   touchend: _handlePointer,
   touchcancel: _handlePointer
 }
-const _pointers: Record<string, any> = {}
+const _pointers: Record<string, PointerEvent> = {}
 let _pointerDocListener = false
 
-export function addPointerListener(obj: EventTarget, type: string, handler: (e: any) => void): (e: any) => void {
+/**
+ * Touch-like событие с эмулированным touches (pointer polyfill)
+ */
+type TouchLikePointerEvent = PointerEvent & { touches?: PointerEvent[]; changedTouches?: PointerEvent[] }
+
+export function addPointerListener(obj: EventTarget, type: string, handler: (e: PointerEvent) => void): (e: PointerEvent) => void {
   if (type === 'touchstart') {
     _addPointerDocListener()
   }
   
   if (!handle[type]) {
     console.warn('указано неверное событие:', type)
-    return falseFn as unknown as (e: any) => void
+    return falseFn as unknown as (e: PointerEvent) => void
   }
 
-  const bound = handle[type].bind(null, handler)
+  const bound = handle[type].bind(null, handler) as EventListener
   obj.addEventListener(pEvent[type], bound, false)
-  return bound
+  return bound as unknown as (e: PointerEvent) => void
 }
 
-export function removePointerListener(obj: EventTarget, type: string, handler: (e: any) => void): void {
+export function removePointerListener(obj: EventTarget, type: string, handler: (e: PointerEvent) => void): void {
   if (!pEvent[type]) {
     console.warn('указано неверное событие:', type)
     return
   }
   
-  obj.removeEventListener(pEvent[type], handler, false)
+  obj.removeEventListener(pEvent[type], handler as EventListener, false)
 }
 
-function _globalPointerDown(e: any) {
+function _globalPointerDown(e: PointerEvent) {
   _pointers[e.pointerId] = e
 }
 
-function _globalPointerMove(e: any) {
+function _globalPointerMove(e: PointerEvent) {
   if (_pointers[e.pointerId]) {
     _pointers[e.pointerId] = e
   }
 }
 
-function _globalPointerUp(e: any) {
+function _globalPointerUp(e: PointerEvent) {
   delete _pointers[e.pointerId]
 }
 
@@ -74,20 +79,21 @@ function _addPointerDocListener() {
   }
 }
 
-function _handlePointer(handler: (e: any) => void, e: any) {
+function _handlePointer(handler: (e: PointerEvent) => void, e: PointerEvent) {
   if (e.pointerType === 'mouse') {
     return
   }
 
-  e.touches = []
+  const touchEvent = e as TouchLikePointerEvent
+  touchEvent.touches = []
   for (const i in _pointers) {
-    e.touches.push(_pointers[i])
+    touchEvent.touches.push(_pointers[i])
   }
-  e.changedTouches = [e]
+  touchEvent.changedTouches = [e]
 
-  handler(e)
+  handler(touchEvent)
 }
 
-function _onPointerStart(handler: (e: any) => void, e: any) {
+function _onPointerStart(handler: (e: PointerEvent) => void, e: PointerEvent) {
   _handlePointer(handler, e)
 }

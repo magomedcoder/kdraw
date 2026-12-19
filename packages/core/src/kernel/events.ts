@@ -1,4 +1,5 @@
 import { Class, type ClassConstructor } from './class'
+import type { AnyObject } from './util'
 import * as Util from './util'
 
 export type KdrawEventHandlerFn = (event: KdrawEvent) => void
@@ -26,6 +27,7 @@ export type EventedConstructor = typeof Evented & ClassConstructor<Evented>
  * Базовый класс с подпиской на события
  */
 export class Evented extends Class {
+  declare options: AnyObject
   _events?: Record<string, EventListener[]>
   _eventParents?: Record<string | number, Evented>
   _firingCount?: number

@@ -115,6 +115,8 @@ export function useKDraw(container: Ref<HTMLElement | null | undefined>, options
  * @param options 
  * @returns 
  */
+export { usePolygonDraw } from './use-polygon-draw'
+
 export function useKDrawPlane(container: Ref<HTMLElement | null | undefined>, options?: UseKDrawPlaneOptions): UseKDrawPlaneResult {
   const { viewportOptions, onReady } = splitOptions(options)
 

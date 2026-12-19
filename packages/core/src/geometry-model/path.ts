@@ -1,5 +1,7 @@
 import { SceneObject, type SceneObjectOptions } from '../scene/object'
 import type { Renderer } from '../render/renderer'
+import type { XY } from '../surfaces/geo/xy'
+import type { EditShape } from '../tools/editors/types'
 import * as Util from '../kernel/util'
 
 export interface PathOptions extends SceneObjectOptions {
@@ -17,7 +19,6 @@ export interface PathOptions extends SceneObjectOptions {
   fillRule?: CanvasFillRule
   interactive?: boolean
   renderer?: Renderer
-  [key: string]: any
 }
 
 export interface Path extends SceneObject {
@@ -32,12 +33,26 @@ export interface Path extends SceneObject {
 export type PathConstructor = typeof Path
 
 /**
+ * Регистрируется из tools/path-drag - избегает цикла Path <-> path-drag
+ */
+let pathDragInstaller: ((path: Path) => void) | null = null
+
+export function setPathDragInstaller(fn: (path: Path) => void): void {
+  pathDragInstaller = fn
+}
+
+/**
  * Базовый векторный слой (линии, полигоны, круги).
  * Сам не рисует: рисуется только Canvas-рендерером (карта назначает его сама или явно через options.renderer).
  */
 export class Path extends SceneObject {
   declare options: PathOptions
   declare _renderer?: Renderer
+
+  constructor() {
+    super()
+    pathDragInstaller?.(this)
+  }
 
   beforeAdd(map: import('../scene/viewport').Viewport) {
     this._renderer = map.getRenderer(this) as import('../render/renderer').Renderer
@@ -89,18 +104,19 @@ export class Path extends SceneObject {
     return this
   }
 
-  eachXY(callback: (xy: any) => void, context?: unknown) {
+  eachXY(callback: (xy: XY) => void, context?: unknown) {
     context = context || this
-    const loop = (xys: any) => {
+    type XYNode = XY | XYNode[]
+    const loop = (xys: XYNode[]): void => {
       for (const element of xys) {
-        Util.isArray(element) ? loop(element) : callback.call(context, element)
+        Util.isArray(element) ? loop(element as XYNode[]) : callback.call(context, element as XY)
       }
     }
     const self = this as Path & {
-      getXYs?: () => any
-      getXY?: () => any
+      getXYs?: () => EditShape
+      getXY?: () => XY
     }
-    loop(self.getXYs ? self.getXYs() : [self.getXY?.()])
+    loop(self.getXYs ? self.getXYs() : [self.getXY?.()!].filter(Boolean))
     return this
   }
 
@@ -119,7 +135,8 @@ export class Path extends SceneObject {
   _updateBounds(): void {}
 }
 
-Path.prototype.options = Util.extend({}, SceneObject.prototype.options, {
+Path.defaultOptions = {
+  ...(SceneObject.defaultOptions ?? {}),
   pane: 'overlayPane',
   stroke: true,
   color: '#0066ff',
@@ -134,5 +151,8 @@ Path.prototype.options = Util.extend({}, SceneObject.prototype.options, {
   fillOpacity: 0.2,
   fillRule: 'evenodd',
   interactive: true,
-  bubblingMouseEvents: true
-})
+  bubblingMouseEvents: true,
+  contextmenu: false,
+  contextmenuItems: [],
+  contextmenuInheritItems: true,
+}

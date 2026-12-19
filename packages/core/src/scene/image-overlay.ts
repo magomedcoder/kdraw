@@ -268,7 +268,8 @@ export class ImageOverlay extends SceneObject {
   }
 }
 
-ImageOverlay.mergeOptions({
+ImageOverlay.defaultOptions = {
+  ...(ImageOverlay.defaultOptions ?? {}),
   opacity: 1,
   alt: '',
   interactive: false,
@@ -276,7 +277,8 @@ ImageOverlay.mergeOptions({
   errorOverlayUrl: '',
   zIndex: 1,
   pane: 'overlayPane',
-})
+
+}
 
 export function imageOverlay (url: string, bounds: XYBoundsExpression, options?: ImageOverlayOptions): ImageOverlay {
   return new ImageOverlay(url, bounds, options)

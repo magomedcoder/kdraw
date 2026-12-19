@@ -4,7 +4,7 @@ export interface BrowserFlags {
   touchNative: boolean // нативные Touch Events / maxTouchPoints
   retina: boolean // Экраны с высокой плотностью / масштабирование
   mobile: boolean
-  safari: boolean // CSS / tap-hold
+  safari: boolean // tapHold default; без UA-CSS классов
 }
 
 type NavigatorUAData = {

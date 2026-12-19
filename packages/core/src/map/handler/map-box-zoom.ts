@@ -2,6 +2,7 @@ import { Viewport, type Viewport as ViewportInstance } from '../../scene/viewpor
 import { Handler, type Handler as HandlerInstance } from '../../kernel/handler'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
+import { syncContainerChrome } from '../../kernel/dom/shell-style'
 import * as DomEvent from '../../kernel/dom/dom-event'
 import { XYBounds } from '../../surfaces/geo/xy-bounds'
 import { Bounds } from '../../kernel/math/bounds'
@@ -12,10 +13,6 @@ import { getCanvasUi } from '../../render/canvas-ui'
  * kdraw.Handler.BoxZoom - масштабирование карты перетаскиванием с Shift (по прямоугольной области), включено по умолчанию.
  * Рамка рисуется на CanvasUiLayer, без DOM-div.
  */
-
-Viewport.mergeOptions({
-  boxZoom: true
-})
 
 export interface BoxZoomHandler extends HandlerInstance {
   _map: ViewportInstance
@@ -95,6 +92,7 @@ export class BoxZoom extends Handler {
     if (!this._moved) {
       this._moved = true
       DomUtil.addClass(this._container, 'kdraw-crosshair')
+      syncContainerChrome(this._container)
       this._map.fire('boxzoomstart')
     }
 
@@ -112,6 +110,7 @@ export class BoxZoom extends Handler {
     if (this._moved) {
       getCanvasUi(this._map).setBox(null)
       DomUtil.removeClass(this._container, 'kdraw-crosshair')
+      syncContainerChrome(this._container)
     }
 
     DomUtil.enableTextSelection()
@@ -155,4 +154,3 @@ export class BoxZoom extends Handler {
   }
 }
 
-Viewport.addInitHook('addHandler', 'boxZoom', BoxZoom)

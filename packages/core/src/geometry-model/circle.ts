@@ -1,7 +1,7 @@
 import { CircleMarker, type CircleMarkerOptions } from './circle-marker'
 import { Path } from './path'
 import * as Util from '../kernel/util'
-import { toXY } from '../surfaces/geo/xy'
+import { toXY, type XY, type XYExpression } from '../surfaces/geo/xy'
 import { XYBounds } from '../surfaces/geo/xy-bounds'
 import { Earth } from '../surfaces/geo/crs/crs-earth'
 
@@ -23,10 +23,10 @@ export class Circle extends CircleMarker implements Circle {
   declare options: CircleOptions
   declare _mRadius: number
 
-  constructor(xy?: any, options?: CircleOptions) {
+  constructor(xy?: XYExpression, options?: CircleOptions) {
     super()
     Util.setOptions(this, options)
-    this._xy = toXY(xy)
+    this._xy = toXY(xy)!
 
     if (isNaN(this.options.radius!)) {
       throw new Error('Радиус круга не может быть NaN')
@@ -89,6 +89,6 @@ export class Circle extends CircleMarker implements Circle {
   }
 }
 
-export function circle(xy: any, options?: CircleOptions): Circle {
+export function circle(xy?: XYExpression, options?: CircleOptions): Circle {
   return new Circle(xy, options)
 }

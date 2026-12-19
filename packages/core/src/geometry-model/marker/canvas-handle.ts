@@ -2,6 +2,8 @@ import { SceneObject, type SceneObjectOptions } from '../../scene/object'
 import { Handler } from '../../kernel/handler'
 import * as Util from '../../kernel/util'
 import { toXY } from '../../surfaces/geo/xy'
+import type { XY,  XYExpression } from '../../surfaces/geo/xy'
+import type { SceneViewport } from '../../scene/object'
 import { Marker } from './marker-layer'
 import { createMarkerItem } from './marker-item'
 import type { MarkerItem, MarkerXY } from './marker.types'
@@ -12,7 +14,7 @@ import type { MarkerItem, MarkerXY } from './marker.types'
 
 const handleLayers = new WeakMap<object, Marker>()
 
-function ensureHandleLayer(map: any): Marker {
+function ensureHandleLayer(map: SceneViewport): Marker {
   let layer = handleLayers.get(map)
   if (layer && map.hasLayer?.(layer)) {
     return layer
@@ -43,8 +45,8 @@ class CanvasHandleDrag extends Handler {
   declare _handle: CanvasHandle
   private _moved = false
 
-  constructor(handle: CanvasHandle) {
-    super()
+  constructor(handle: CanvasHandle, map: SceneViewport) {
+    super(map)
     this._handle = handle
   }
 
@@ -63,18 +65,18 @@ class CanvasHandleDrag extends Handler {
 
 export class CanvasHandle extends SceneObject {
   declare options: CanvasHandleOptions
-  _xy: any
+  _xy: XY
   declare dragging?: CanvasHandleDrag
   private _item: MarkerItem | null = null
   private _layer: Marker | null = null
 
-  constructor(xy: any, options?: CanvasHandleOptions) {
+  constructor(xy: XYExpression, options?: CanvasHandleOptions) {
     super()
     Util.setOptions(this, options)
     this._xy = toXY(xy)
   }
 
-  onAdd(map: any) {
+  onAdd(map: SceneViewport) {
     this._layer = ensureHandleLayer(map)
     const radius = this._resolveRadius()
     this._item = createMarkerItem({
@@ -122,12 +124,12 @@ export class CanvasHandle extends SceneObject {
       this.fire('contextmenu', (event && typeof event === 'object' ? event : { originalEvent: event }) as object)
     }
 
-    this.dragging = new CanvasHandleDrag(this)
+    this.dragging = new CanvasHandleDrag(this, map)
     this._layer.addMarker(this._item)
     this._layer.redraw()
   }
 
-  onRemove(_map: any) {
+  onRemove(_map: SceneViewport) {
     if (this._layer && this._item) {
       this._layer.removeMarker(this._item, true)
     }
@@ -147,7 +149,7 @@ export class CanvasHandle extends SceneObject {
     return this._xy
   }
 
-  setXY(xy: any) {
+  setXY(xy: XYExpression) {
     const oldXY = this._xy
     this._xy = toXY(xy)
     if (this._layer && this._item) {
@@ -208,7 +210,8 @@ export class CanvasHandle extends SceneObject {
   }
 }
 
-CanvasHandle.mergeOptions({
+CanvasHandle.defaultOptions = {
+  ...(CanvasHandle.defaultOptions ?? {}),
   interactive: true,
   draggable: false,
   opacity: 1,
@@ -219,4 +222,5 @@ CanvasHandle.mergeOptions({
   color: '#3388ff',
   fillColor: '#ffffff',
   weight: 2,
-})
+
+}

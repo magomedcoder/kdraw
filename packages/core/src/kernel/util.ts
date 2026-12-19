@@ -51,20 +51,35 @@ export let lastId = 0
 
 export interface Stamped {
   _kdraw_id?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
+const stampIds = new WeakMap<object, number>()
+
 /**
- * Уникальный ID объекта (присваивает при отсутствии)
- * @param obj 
- * @returns 
+ * Уникальный ID объекта (WeakMap + зеркало `_kdraw_id` для DOM / getKdrawId).
  */
-export function stamp(obj: Stamped | object | ((...args: any[]) => any)): number {
-  const target = obj as Stamped
-  if (target._kdraw_id == null) {
-    target._kdraw_id = ++lastId
+export function stamp(obj: Stamped | object | ((...args: unknown[]) => unknown)): number {
+  const target = obj as object
+  const cached = stampIds.get(target)
+  if (cached != null) {
+    return cached
   }
-  return target._kdraw_id
+
+  const stamped = obj as Stamped
+  if (stamped._kdraw_id != null) {
+    stampIds.set(target, stamped._kdraw_id)
+    return stamped._kdraw_id
+  }
+
+  const id = ++lastId
+  stampIds.set(target, id)
+  try {
+    stamped._kdraw_id = id
+  } catch {
+
+  }
+  return id
 }
 
 /**
@@ -149,11 +164,28 @@ export function splitWords(str: string): string[] {
 
 export interface OptionsHolder {
   options?: AnyObject
-  [key: string]: any
+  [key: string]: unknown
+}
+
+type OptionsCtor = {
+  defaultOptions?: AnyObject
+  prototype?: OptionsHolder
+}
+
+export function collectDefaultOptions (ctor: OptionsCtor | null | undefined): AnyObject {
+  const parts: AnyObject[] = []
+  let c: OptionsCtor | null | undefined = ctor
+  while (c && c !== Function.prototype && (c as object) !== Object.prototype) {
+    if (c.defaultOptions) {
+      parts.unshift(c.defaultOptions)
+    }
+    c = Object.getPrototypeOf(c) as OptionsCtor | null
+  }
+  return parts.length ? Object.assign({}, ...parts) : {}
 }
 
 /**
- * Сливает ptions в obj.options (создаёт own-копию с прототипа при необходимости).
+ * Сливает options в obj.options (own-копия из static defaultOptions)
  * @param obj 
  * @param options 
  * @returns 
@@ -166,32 +198,14 @@ export function setOptions(obj: OptionsHolder | object, options?: AnyObject | nu
 
   const hasOwn = Object.prototype.hasOwnProperty.call(holder, 'options')
   if (!hasOwn || holder.options == null) {
-    const inherited = hasOwn
-      ? (Object.getPrototypeOf(holder) as OptionsHolder | null)?.options
-      : holder.options
-    holder.options = inherited != null ? create(inherited) : {}
+    const ctor = (holder as { constructor?: OptionsCtor }).constructor
+    holder.options = collectDefaultOptions(ctor)
   }
 
   if (options) {
     extend(holder.options!, options)
   }
   return holder.options!
-}
-
-/**
- * Объект -> query-строка
- * @param obj 
- * @param existingUrl 
- * @param uppercase 
- * @returns 
- */
-export function getParamString(obj: AnyObject, existingUrl?: string, uppercase?: boolean): string {
-  const params: string[] = []
-  for (const key of Object.keys(obj)) {
-    const name = uppercase ? key.toUpperCase() : key
-    params.push(`${encodeURIComponent(name)}=${encodeURIComponent(String(obj[key]))}`)
-  }
-  return ((!existingUrl || !existingUrl.includes('?')) ? '?' : '&') + params.join('&')
 }
 
 const templateRe = /\{ *([\w_ -]+) *\}/g
@@ -203,7 +217,7 @@ const templateRe = /\{ *([\w_ -]+) *\}/g
  * @returns 
  */
 export function template(str: string, data: AnyObject): string {
-  return str.replace(templateRe, (match: any, key: string) => {
+  return str.replace(templateRe, (match: string, key: string) => {
     let value = data[key]
     if (value === undefined) {
       throw new Error(`Не задано значение для переменной ${match}`)

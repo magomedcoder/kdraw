@@ -1,6 +1,7 @@
 import * as DomUtil from '../kernel/dom/dom-util'
 import * as DomEvent from '../kernel/dom/dom-event'
 import { setEventsDisabled } from '../kernel/dom/kdraw-el'
+import { applyCanvasShell, syncCanvasCursor } from '../kernel/dom/shell-style'
 import * as Util from '../kernel/util'
 import type { KdrawEvent } from '../kernel/events'
 import { Point } from '../kernel/math/point'
@@ -170,9 +171,7 @@ export class WorldCompositor {
   constructor (map: CompositorMap) {
     this._map = map
     const canvas = this._canvas = DomUtil.create('canvas', 'kdraw-canvas') as HTMLCanvasElement
-    canvas.style.position = 'absolute'
-    canvas.style.left = '0'
-    canvas.style.top = '0'
+    applyCanvasShell(canvas)
     canvas.style.zIndex = String(LAYER_ORDER.tile)
     const ctx = canvas.getContext('2d')
     if (!ctx) {
@@ -294,6 +293,7 @@ export class WorldCompositor {
     } else {
       DomUtil.removeClass(this._canvas, 'kdraw-interactive')
     }
+    syncCanvasCursor(this._canvas, this._map.getContainer())
   }
 
   /**

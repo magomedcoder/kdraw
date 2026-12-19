@@ -19,15 +19,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
-    "test": "node --experimental-strip-types --test 'test/**/*.test.ts'"
+    "test": "node --experimental-strip-types --test 'tests/**/*.test.ts'"
   },
   "sideEffects": [
-    "*.css",
     "./dist/tools/**",
     "./dist/surfaces/**",
     "./dist/map/**",
-    "./dist/geometry-model/**",
-    "./dist/scene/layer-overlays.js"
+    "./dist/geometry-model/**"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -50,12 +48,26 @@
       "types": "./dist/graph/index.d.ts",
       "import": "./dist/graph/index.js"
     },
-    "./css": "./src/css/index.css",
+    "./zoom-ui": {
+      "types": "./dist/viewport/zoom-ui.d.ts",
+      "import": "./dist/viewport/zoom-ui.js"
+    },
+    "./map": {
+      "types": "./dist/map/overlap.d.ts",
+      "import": "./dist/map/overlap.js"
+    },
+    "./map/viewport": {
+      "types": "./dist/map/index.d.ts",
+      "import": "./dist/map/index.js"
+    },
+    "./plane/*": {
+      "types": "./dist/plane/*.d.ts",
+      "import": "./dist/plane/*.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
-    "src/css"
+    "dist"
   ],
   "engines": {
     "node": ">=20"

@@ -3,7 +3,7 @@ import { type PointExpression, Point, toPoint } from '../../../kernel/math/point
 import { Bounds } from '../../../kernel/math/bounds'
 import Browser from '../../../kernel/browser'
 import * as Util from '../../../kernel/util'
-import { XYBounds, toXYBounds as xyBounds } from '../xy-bounds'
+import { XYBounds, toXYBounds } from '../xy-bounds'
 import type { XY } from '../xy'
 import { getWorldCompositor, peekWorldCompositor, type CompositorPainter } from '../../../render/compositor'
 
@@ -656,7 +656,7 @@ export class GridLayer extends SceneObject {
 
     // не грузить тайл вне bounds из options
     const tileBounds = this._tileCoordsToBounds(coords)
-    return xyBounds(this.options.bounds).overlaps(tileBounds)
+    return toXYBounds(this.options.bounds).overlaps(tileBounds)
   }
 
   _keyToBounds(key: string): XYBounds {
@@ -978,7 +978,8 @@ export class GridLayer extends SceneObject {
  * -- Лишние ряды тайлов за краем экрана при панорамировании  
  */
 
-GridLayer.mergeOptions({
+GridLayer.defaultOptions = {
+  ...(GridLayer.defaultOptions ?? {}),
     tileSize: 256,
     opacity: 1,
     updateWhenIdle: Browser.mobile,
@@ -993,5 +994,6 @@ GridLayer.mergeOptions({
     noWrap: false,
     pane: 'tilePane',
     keepBuffer: 2,
-})
+
+}
 
