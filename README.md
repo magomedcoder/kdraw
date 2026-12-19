@@ -819,7 +819,7 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 ### Graph на plane @kdraw/core/graph
 
 ```ts
-import { LabelText, document } from '@kdraw/core'
+import { LabelText, createDocument } from '@kdraw/core'
 import { createPlaneViewport } from '@kdraw/core/plane'
 import { mountGraphScene } from '@kdraw/core/graph'
 

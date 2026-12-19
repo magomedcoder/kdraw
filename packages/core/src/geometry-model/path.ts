@@ -1,7 +1,7 @@
 import { SceneObject, type SceneObjectOptions } from '../scene/object'
 import type { Renderer } from '../render/renderer'
 import type { XY } from '../surfaces/geo/xy'
-import type { EditShape } from '../tools/editors/types'
+import type { EditShape } from './edit-shape'
 import * as Util from '../kernel/util'
 
 export interface PathOptions extends SceneObjectOptions {

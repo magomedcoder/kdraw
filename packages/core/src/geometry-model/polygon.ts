@@ -1,14 +1,14 @@
 import { Polyline, type PolylineOptions } from './polyline'
 import * as Util from '../kernel/util'
-import { XY, toXY, type XYExpression } from '../surfaces/geo/xy'
+import { XY, type XYExpression } from '../surfaces/geo/xy'
 import * as LineUtil from '../kernel/math/line-util'
 import { Point } from '../kernel/math/point'
 import { Bounds } from '../kernel/math/bounds'
 import * as PolyUtil from '../kernel/math/poly-util'
 import { getFeature, xysToCoords } from '../scene/geo-json-convert'
 import type { GeoJsonObject } from '../scene/geo-json-types'
-import { polygonIsInXYs, polygonParentShape, polygonShapeAt } from '../tools/editable-host'
-import type { EditShape } from '../tools/editors/types'
+import { polygonContainsXY, polygonParentShape, polygonShapeAt } from './path-shape'
+import type { EditShape } from './edit-shape'
 
 export interface PolygonOptions extends PolylineOptions {
   fill?: boolean
@@ -124,11 +124,11 @@ export class Polygon extends Polyline implements Polygon {
     })
   }
 
-  override getEditorClass(tools: import('../tools/editable-tools').Editable) {
-    const ctor = tools.constructor as typeof import('../tools/editable-tools').Editable & {
-      PolygonEditor?: import('../tools/editors/types').EditorConstructor
-    }
-    return (tools.options.polygonEditorClass || ctor.PolygonEditor!) as import('../tools/editors/types').EditorConstructor
+  override getEditorClass(tools: {
+    options?: { polygonEditorClass?: unknown }
+    constructor: { PolygonEditor?: unknown }
+  }) {
+    return tools.options?.polygonEditorClass || tools.constructor.PolygonEditor
   }
 
   override shapeAt(xy: XYExpression, xys?: EditShape) {
@@ -136,7 +136,7 @@ export class Polygon extends Polyline implements Polygon {
   }
 
   override isInXYs(l: XYExpression, xys: EditShape) {
-    return polygonIsInXYs(toXY(l)!, xys)
+    return polygonContainsXY(l, xys)
   }
 
   parentShape(shape: EditShape, xys?: EditShape) {

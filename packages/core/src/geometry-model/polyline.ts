@@ -7,11 +7,25 @@ import { Bounds } from '../kernel/math/bounds'
 import { Point } from '../kernel/math/point'
 import { getFeature, xysToCoords } from '../scene/geo-json-convert'
 import type { GeoJsonObject } from '../scene/geo-json-types'
-import { createEditor, disableEdit, editEnabled, enableEdit, keepEditable, onEditableAdd, polylineIsInXYs, polylineShapeAt, toggleEdit } from '../tools/editable-host'
-import type { EditableViewport } from '../tools/editors/types'
-import type { BaseEditor } from '../tools/editors/base-editor'
+import { bindEditable, createEditor, disableEdit, editEnabled, enableEdit, onEditableAdd, toggleEdit } from './editable-bind'
+import { polylineIsInXYs, polylineShapeAt } from './path-shape'
+import type { Viewport } from '../scene/viewport'
 import type { XYExpression } from '../surfaces/geo/xy'
-import type { EditShape } from '../tools/editors/types'
+import type { EditShape } from './edit-shape'
+import type { KdrawEditableEditor } from '../types/editable'
+
+type EditorTools = {
+  options?: {
+    polylineEditorClass?: unknown
+    polygonEditorClass?: unknown
+    markerEditorClass?: unknown
+  }
+  constructor: {
+    PolylineEditor?: unknown
+    PolygonEditor?: unknown
+    MarkerEditor?: unknown
+  }
+}
 
 export interface PolylineOptions extends PathOptions {
   smoothFactor?: number
@@ -29,6 +43,10 @@ export interface Polyline extends Path {
   getCenter(): XY
   getBounds(): XYBounds
   addXY(xy: XYExpression, xys?: EditShape): this
+  enableEdit(map?: Viewport): KdrawEditableEditor
+  disableEdit(): void
+  toggleEdit(): void
+  editEnabled(): boolean
 }
 
 export type PolylineConstructor = typeof Polyline
@@ -45,12 +63,12 @@ export class Polyline extends Path implements Polyline {
   declare _rings: Point[][]
   declare _rawPxBounds?: Bounds
   declare _pxBounds?: Bounds
-  declare editor?: BaseEditor
+  declare editor?: KdrawEditableEditor
 
   constructor(xys?: EditShape, options?: PolylineOptions) {
     super()
     Util.setOptions(this, options)
-    keepEditable(this)
+    bindEditable(this)
     if (this.options.contextmenu) {
       this.initContextMenu()
     }
@@ -280,19 +298,16 @@ export class Polyline extends Path implements Polyline {
     })
   }
 
-  getEditorClass(tools: import('../tools/editable-tools').Editable) {
-    const ctor = tools.constructor as typeof import('../tools/editable-tools').Editable & {
-      PolylineEditor?: import('../tools/editors/types').EditorConstructor
-    }
-    return (tools.options.polylineEditorClass || ctor.PolylineEditor!) as import('../tools/editors/types').EditorConstructor
+  getEditorClass(tools: EditorTools) {
+    return tools.options?.polylineEditorClass || tools.constructor.PolylineEditor
   }
 
-  createEditor(map?: EditableViewport) {
+  createEditor(map?: Viewport) {
     return createEditor(this, map)
   }
 
-  enableEdit(map?: EditableViewport) {
-    return enableEdit(this, map)
+  enableEdit(map?: Viewport) {
+    return enableEdit(this, map) as KdrawEditableEditor
   }
 
   editEnabled() {

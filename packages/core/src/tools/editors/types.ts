@@ -12,6 +12,9 @@ import type { PathEditor } from './path-editor'
 import type { PolylineEditor } from './polyline-editor'
 import type { PolygonEditor } from './polygon-editor'
 import { kdraw } from '../kdraw-ns'
+import type { EditShape } from '../../geometry-model/edit-shape'
+
+export type { EditShape }
 
 export type EditableBaseEditor = BaseEditor
 export type EditableMarkerEditor = MarkerEditor
@@ -35,12 +38,6 @@ export type EditXY = XY & {
  * Плоский контур
  */
 export type EditRing = EditXY[]
-
-/**
- * Контур или вложенные контуры: Polyline [], multi [[]], Polygon [[]] (с дырками), multi-polygon [[[]]].
- * Глубина известна только в рантайме - оставляем any[]: TS не выражает переменную вложенность без каскада ошибок в editors.
- */
-export type EditShape = any[]
 
 /**
  * Событие редактирования: собирается вручную или приходит от Evented/карты

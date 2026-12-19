@@ -4,9 +4,18 @@ import { toXY, type XY, type XYExpression } from '../surfaces/geo/xy'
 import { Bounds } from '../kernel/math/bounds'
 import { Point } from '../kernel/math/point'
 import { pointToGeoJSON } from '../scene/geo-json-convert'
-import { createEditor, disableEdit, editEnabled, enableEdit, keepEditable, onEditableAdd, toggleEdit } from '../tools/editable-host'
-import type { EditableViewport } from '../tools/editors/types'
-import type { BaseEditor } from '../tools/editors/base-editor'
+import { bindEditable, createEditor, disableEdit, editEnabled, enableEdit, onEditableAdd, toggleEdit } from './editable-bind'
+import type { Viewport } from '../scene/viewport'
+import type { KdrawEditableEditor } from '../types/editable'
+
+type EditorTools = {
+  options?: {
+    markerEditorClass?: unknown
+  }
+  constructor: {
+    MarkerEditor?: unknown
+  }
+}
 
 export interface CircleMarkerOptions extends PathOptions {
   fill?: boolean
@@ -20,6 +29,10 @@ export interface CircleMarker extends Path {
   getXY(): XY
   setRadius(radius: number): this
   getRadius(): number
+  enableEdit(map?: Viewport): KdrawEditableEditor
+  disableEdit(): void
+  toggleEdit(): void
+  editEnabled(): boolean
 }
 
 export type CircleMarkerConstructor = typeof CircleMarker
@@ -31,12 +44,12 @@ export class CircleMarker extends Path implements CircleMarker {
   declare _point: Point
   declare _radiusY?: number
   declare _pxBounds?: Bounds
-  declare editor?: BaseEditor
+  declare editor?: KdrawEditableEditor
 
   constructor(xy?: XYExpression, options?: CircleMarkerOptions) {
     super()
     Util.setOptions(this, options)
-    keepEditable(this)
+    bindEditable(this)
     if (this.options.contextmenu) {
       this.initContextMenu()
     }
@@ -111,19 +124,16 @@ export class CircleMarker extends Path implements CircleMarker {
     return pointToGeoJSON.call(this, precision)
   }
 
-  getEditorClass(tools: import('../tools/editable-tools').Editable) {
-    const ctor = tools.constructor as typeof import('../tools/editable-tools').Editable & {
-      MarkerEditor?: import('../tools/editors/types').EditorConstructor
-    }
-    return (tools.options.markerEditorClass || ctor.MarkerEditor!) as import('../tools/editors/types').EditorConstructor
+  getEditorClass(tools: EditorTools) {
+    return tools.options?.markerEditorClass || tools.constructor.MarkerEditor
   }
 
-  createEditor(map?: EditableViewport) {
+  createEditor(map?: Viewport) {
     return createEditor(this, map)
   }
 
-  enableEdit(map?: EditableViewport) {
-    return enableEdit(this, map)
+  enableEdit(map?: Viewport) {
+    return enableEdit(this, map) as KdrawEditableEditor
   }
 
   editEnabled() {

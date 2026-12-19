@@ -15,6 +15,9 @@ import { kdraw } from './kdraw-ns'
 import { syncContainerChrome } from '../kernel/dom/shell-style'
 import { setEditableInstaller } from '../scene/viewport'
 import { installEditable } from './install-editable'
+import { setEditableAdapter } from '../geometry-model/editable-bind'
+import { createEditor, disableEdit, editEnabled, enableEdit, onEditableAdd, toggleEdit } from './editable-host'
+import type { EditableHost } from '../geometry-model/editable-bind'
 
 /**
  * Класс слоя, который создают startPolyline / startPolygon / startMarker
@@ -375,3 +378,24 @@ if (kdraw.Viewport.defaultOptions) {
 }
 
 setEditableInstaller(installEditable)
+
+setEditableAdapter({
+  createEditor(host: EditableHost, map) {
+    return createEditor(host as import('./editable-host').EditableHostLike, map as EditableViewport | undefined)
+  },
+  enableEdit(host: EditableHost, map) {
+    return enableEdit(host as import('./editable-host').EditableHostLike, map as EditableViewport | undefined)
+  },
+  editEnabled(host: EditableHost) {
+    return editEnabled(host as import('./editable-host').EditableHostLike)
+  },
+  disableEdit(host: EditableHost) {
+    disableEdit(host as import('./editable-host').EditableHostLike)
+  },
+  toggleEdit(host: EditableHost) {
+    toggleEdit(host as import('./editable-host').EditableHostLike)
+  },
+  onEditableAdd(host: EditableHost) {
+    onEditableAdd(host as import('./editable-host').EditableHostLike)
+  },
+})
