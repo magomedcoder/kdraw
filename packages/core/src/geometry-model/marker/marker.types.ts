@@ -1,3 +1,5 @@
+import type { XYExpression } from '../../surfaces/geo/xy'
+
 export interface MarkerXY {
   x: number
   y: number
@@ -59,7 +61,10 @@ export interface MarkerItem {
   getXY(): MarkerXY
   setXY?(xy: MarkerXY): void
   getPopup?(): unknown
-  getTooltip(): unknown
+  getTooltip(): { getContent: () => string } | null
+  bindTooltip?(content: unknown): unknown
+  setTooltipContent?(content: unknown): unknown
+  unbindTooltip?(): unknown
   openPopup(): void
   openTooltip(): void
   closeTooltip(): void
@@ -99,7 +104,9 @@ export interface MarkerImageLookup {
 }
 
 export type CreateMarkerItemOptions = MarkerLayerOptions & {
-  xy: MarkerXY
+  xy: XYExpression
   pane?: string
+  id?: string | number
+  tooltip?: string
   meta?: Record<string, unknown>
 }

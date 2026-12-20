@@ -24,6 +24,7 @@ import type { PointExpression } from '../kernel/math/point'
 import { viewportZoomAnim, type ViewportZoomAnim } from './viewport-zoom-anim'
 import { viewportPanes, type ViewportPanes } from './viewport-panes'
 import { viewportLayers, type ViewportLayers } from './viewport-layers'
+import { applyInfiniteCrsDefaults } from './viewport-crs-defaults'
 
 /**
  * Опции карты. 
@@ -218,7 +219,9 @@ export class Viewport extends Evented {
 
   constructor(id: string | HTMLElement, options?: ViewportOptions) {
     super()
+    const incoming = options ?? {}
     options = Util.setOptions(this, options)
+    applyInfiniteCrsDefaults(incoming, this.options)
 
     this._handlers = []
     this._layers = {}
@@ -1474,7 +1477,8 @@ export class Viewport extends Evented {
       this.off('moveend', this._panInsideMaxBounds)
     }
 
-    if (this._containerId !== getKdrawId(this._container)) {
+    const containerId = getKdrawId(this._container) ?? Util.stamp(this._container)
+    if (this._containerId !== containerId) {
       throw new Error('Контейнер карты уже используется другим экземпляром')
     }
 

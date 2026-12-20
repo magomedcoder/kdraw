@@ -40,10 +40,6 @@
       "types": "./dist/surfaces/geo/index.d.ts",
       "import": "./dist/surfaces/geo/index.js"
     },
-    "./plane": {
-      "types": "./dist/surfaces/plane/index.d.ts",
-      "import": "./dist/surfaces/plane/index.js"
-    },
     "./graph": {
       "types": "./dist/graph/index.d.ts",
       "import": "./dist/graph/index.js"
@@ -55,10 +51,6 @@
     "./map": {
       "types": "./dist/map/overlap.d.ts",
       "import": "./dist/map/overlap.js"
-    },
-    "./map/viewport": {
-      "types": "./dist/map/index.d.ts",
-      "import": "./dist/map/index.js"
     },
     "./plane/*": {
       "types": "./dist/plane/*.d.ts",

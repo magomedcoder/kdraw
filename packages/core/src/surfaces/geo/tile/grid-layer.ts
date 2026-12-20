@@ -102,6 +102,7 @@ export class GridLayer extends SceneObject {
   declare _level?: GridLevel
   declare _loading?: boolean
   declare _fadeFrame?: number
+  declare _fadeTimeout?: ReturnType<typeof setTimeout>
   declare _noPrune?: boolean
   declare _onMove?: () => void
   declare _painter?: CompositorPainter
@@ -164,7 +165,7 @@ export class GridLayer extends SceneObject {
       if (!(w > 0 && h > 0)) {
         continue
       }
-      ctx.globalAlpha = opacity * (tile.fade ?? 1)
+      ctx.globalAlpha = opacity * this._tilePaintFade(tile)
       try {
         ctx.drawImage(tile.el as HTMLImageElement, nw.x, nw.y, w, h)
       } catch {}
@@ -198,6 +199,7 @@ export class GridLayer extends SceneObject {
   }
 
   onRemove(map: SceneViewport & ZoomLimitHost) {
+    this._clearFadeTimers()
     this._removeAllTiles()
     if (this._painter) {
       peekWorldCompositor(map)?.unregisterPainter(this._painter.id)
@@ -205,6 +207,38 @@ export class GridLayer extends SceneObject {
     }
     map._removeZoomLimit(this)
     this._tileZoom = undefined
+  }
+
+  _tilePaintFade(tile: TileEntry): number {
+    if (!this._map?._fadeAnimated) {
+      return tile.fade ?? 1
+    }
+    if (!tile.loaded) {
+      return 0
+    }
+    return Math.min(1, (+new Date() - tile.loaded) / 200)
+  }
+
+  _clearFadeTimers() {
+    Util.cancelAnimFrame(this._fadeFrame)
+    this._fadeFrame = undefined
+    if (this._fadeTimeout) {
+      clearTimeout(this._fadeTimeout)
+      this._fadeTimeout = undefined
+    }
+  }
+
+  _scheduleFadeUpdate() {
+    Util.cancelAnimFrame(this._fadeFrame)
+    this._fadeFrame = Util.requestAnimFrame(this._updateOpacity, this)
+    if (this._fadeTimeout) {
+      clearTimeout(this._fadeTimeout)
+    }
+    this._fadeTimeout = setTimeout(() => {
+      this._fadeTimeout = undefined
+      this._updateOpacity()
+      peekWorldCompositor(this._map)?.flush()
+    }, 250)
   }
 
   bringToFront() {
@@ -764,8 +798,7 @@ export class GridLayer extends SceneObject {
     tile.active = !this._map!._fadeAnimated
     this._scheduleTileCanvasRedraw()
     if (this._map!._fadeAnimated) {
-      Util.cancelAnimFrame(this._fadeFrame)
-      this._fadeFrame = Util.requestAnimFrame(this._updateOpacity, this)
+      this._scheduleFadeUpdate()
     } else {
       this._pruneTiles()
     }
@@ -857,8 +890,10 @@ export class GridLayer extends SceneObject {
     }
 
     if (nextFrame) {
-      Util.cancelAnimFrame(this._fadeFrame)
-      this._fadeFrame = Util.requestAnimFrame(this._updateOpacity, this)
+      this._scheduleFadeUpdate()
+    } else if (this._fadeTimeout) {
+      clearTimeout(this._fadeTimeout)
+      this._fadeTimeout = undefined
     }
   }
 

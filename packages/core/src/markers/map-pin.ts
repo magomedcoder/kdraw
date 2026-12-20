@@ -1,10 +1,9 @@
 import { Marker as KdrawMarker } from '../geometry-model/marker/marker-layer'
 import { createMarkerItem } from '../geometry-model/marker/marker-item'
-import type { MarkerItem } from '../geometry-model/marker/marker.types'
+import type { MarkerItem, MarkerXY } from '../geometry-model/marker/marker.types'
 import type { Viewport } from '../scene/viewport'
-import type { XYExpression } from '../surfaces/geo/xy'
-import { attachCanvasTipApi } from './canvas-item-tip'
-import { MapPinTooltip, nextCanvasItemId, toCanvasXY, type MapPinXY } from './map-canvas-utils'
+import { toXY, type XYExpression } from '../surfaces/geo/xy'
+import { readTipContent } from './canvas-item-tip'
 
 type MapPinViewport = InstanceType<typeof Viewport>
 
@@ -17,7 +16,7 @@ export const DEFAULT_PIN_ICON = 'data:image/svg+xml,' + encodeURIComponent(
 )
 
 export interface MapPinOptions {
-  xy: XYExpression | MapPinXY
+  xy: XYExpression
   iconUrl: string
   iconSize?: [number, number]
   iconAnchor?: [number, number]
@@ -28,10 +27,20 @@ export interface MapPinOptions {
   meta?: Record<string, unknown>
 }
 
+function pinXY(xy: XYExpression): MarkerXY {
+  const parsed = toXY(xy)
+  if (!parsed) {
+    throw new Error('Недопустимый XY маркера')
+  }
+
+  return {
+    x: parsed.x,
+    y: parsed.y,
+  }
+}
+
 export class MapPin extends KdrawMarker {
   readonly item: MarkerItem
-  private _pinTooltipHtml = ''
-  private readonly _pinTip = new MapPinTooltip(() => this._map)
 
   constructor (opts: MapPinOptions) {
     const iconSize: [number, number] = opts.iconSize ?? [40, 40]
@@ -39,7 +48,7 @@ export class MapPin extends KdrawMarker {
     super({ iconSizeForZoom: interactive ? undefined : () => iconSize })
 
     this.item = createMarkerItem({
-      xy: toCanvasXY(opts.xy),
+      xy: opts.xy,
       icon: {
         options: {
           iconUrl: opts.iconUrl,
@@ -49,18 +58,10 @@ export class MapPin extends KdrawMarker {
       },
       label: opts.label,
       draggable: !!opts.draggable,
+      tooltip: opts.tooltip,
       meta: opts.meta,
     })
-    this.item._ui_tile_id = nextCanvasItemId('pin')
-    this._pinTooltipHtml = opts.tooltip ?? ''
-
-    attachCanvasTipApi(this.item, {
-      getHtml: () => this._pinTooltipHtml,
-      setHtml: (html) => { this._pinTooltipHtml = html },
-      show: () => this._showPinTooltip(),
-      hide: () => this._pinTip.hide(),
-    })
-    this.item.onDragEnd = (xy: MapPinXY) => {
+    this.item.onDragEnd = (xy: MarkerXY) => {
       this.fire('dragend', { xy, target: this })
     }
 
@@ -95,33 +96,29 @@ export class MapPin extends KdrawMarker {
   }
 
   onRemove (map: MapPinViewport): void {
-    this._pinTip.destroy()
     this.clearLayers()
     super.onRemove(map)
   }
 
-  getXY (): MapPinXY {
+  getXY (): MarkerXY {
     return this.item.getXY()
   }
 
-  setXY (xy: XYExpression | MapPinXY, followMap = false): this {
-    const next = toCanvasXY(xy)
+  setXY (xy: XYExpression, followMap = false): this {
+    const next = pinXY(xy)
     if (this._map) {
       super.updateMarkerXY(this.item, next, !followMap)
       if (followMap) {
-        // приватный _reset слоя Marker при сдвиге карты
         ;(this as unknown as { _reset(): void })._reset()
       }
     } else {
       this.item.setXY?.(next)
     }
-    this._placePinTooltip()
     return this
   }
 
-  updateMarkerXY (marker: MarkerItem, xy: MapPinXY, redraw = true): void {
+  updateMarkerXY (marker: MarkerItem, xy: MarkerXY, redraw = true): void {
     super.updateMarkerXY(marker, xy, redraw)
-    this._placePinTooltip()
     this.fire('drag', { xy: this.getXY() })
   }
 
@@ -155,31 +152,17 @@ export class MapPin extends KdrawMarker {
   }
 
   setPinTooltip (html: string): this {
-    this._pinTooltipHtml = html
-    this._pinTip.setContent(html)
+    this.item.bindTooltip?.(html)
     return this
   }
 
   getPinTooltip (): string {
-    return this._pinTooltipHtml
-  }
-
-  private _showPinTooltip (): void {
-    if (!this._pinTooltipHtml) {
-      return
-    }
-    const icon = this.item.options.icon?.options
-    this._pinTip.show(this.getXY(), this._pinTooltipHtml, icon?.iconAnchor?.[1] ?? (icon?.iconSize?.[1] ?? 16) / 2)
-  }
-
-  private _placePinTooltip (): void {
-    this._pinTip.place(this.getXY())
+    return readTipContent(this.item) ?? ''
   }
 }
 
 export class MapPinSet extends KdrawMarker {
-  private readonly _pinTip = new MapPinTooltip(() => this._map)
-  private readonly _points: MapPinXY[] = []
+  private readonly _points: MarkerXY[] = []
 
   constructor (
     private readonly _iconUrl: string,
@@ -189,12 +172,12 @@ export class MapPinSet extends KdrawMarker {
     super({ iconSizeForZoom: undefined })
   }
 
-  get points (): MapPinXY[] {
+  get points (): MarkerXY[] {
     return this._points
   }
 
-  addPoint (xy: XYExpression | MapPinXY, tooltip = ''): MarkerItem {
-    const pos = toCanvasXY(xy)
+  addPoint (xy: XYExpression, tooltip = ''): MarkerItem {
+    const pos = pinXY(xy)
     const item = createMarkerItem({
       xy: pos,
       icon: {
@@ -204,16 +187,7 @@ export class MapPinSet extends KdrawMarker {
           ...(this._iconAnchor ? { iconAnchor: this._iconAnchor } : {}),
         },
       },
-    })
-    item._ui_tile_id = nextCanvasItemId('pinset')
-    let tipHtml = tooltip
-    attachCanvasTipApi(item, {
-      getHtml: () => tipHtml,
-      setHtml: (html) => {
-        tipHtml = html
-      },
-      show: () => this._pinTip.show(pos, tipHtml, this._iconAnchor?.[1] ?? this._iconSize[1] / 2),
-      hide: () => this._pinTip.hide(),
+      tooltip,
     })
     this._points.push(pos)
     this.addMarker(item)
@@ -223,11 +197,6 @@ export class MapPinSet extends KdrawMarker {
   addTo (map: MapPinViewport): this {
     map.addLayer(this)
     return this
-  }
-
-  onRemove (map: MapPinViewport): void {
-    this._pinTip.destroy()
-    super.onRemove(map)
   }
 }
 

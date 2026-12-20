@@ -25,8 +25,8 @@ CRSNS.Simple = Simple
 
 export { CRSNS as CRS }
 export type { CRS as CRSType } from './crs'
-export { Earth, EarthCRS } from './crs-earth'
-export { EPSG3395, EPSG3395CRS } from './crs-epsg3395'
-export { EPSG3857, EPSG3857CRS } from './crs-epsg3857'
-export { EPSG4326, EPSG4326CRS } from './crs-epsg4326'
-export { Simple, SimpleCRS } from './crs-simple'
+export { Earth } from './crs-earth'
+export { EPSG3395 } from './crs-epsg3395'
+export { EPSG3857 } from './crs-epsg3857'
+export { EPSG4326 } from './crs-epsg4326'
+export { Simple } from './crs-simple'

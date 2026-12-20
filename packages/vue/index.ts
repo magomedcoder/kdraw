@@ -2,8 +2,6 @@ import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import type { Ref, ShallowRef } from 'vue'
 import { viewport } from '@kdraw/core'
 import type { Viewport, ViewportOptions } from '@kdraw/core'
-import { createPlaneViewport, destroyPlaneViewport } from '@kdraw/core/plane'
-import type { PlaneViewportOptions } from '@kdraw/core/plane'
 
 export type UseKDrawReady = (viewport: Viewport) => void
 
@@ -11,18 +9,9 @@ export type UseKDrawOptions = ViewportOptions & {
   onReady?: UseKDrawReady
 }
 
-export type UseKDrawPlaneOptions = PlaneViewportOptions & {
-  onReady?: UseKDrawReady
-}
-
 export interface UseKDrawResult {
   viewport: ShallowRef<Viewport | null>
 }
-
-export type UseKDrawPlaneResult = UseKDrawResult
-
-type CreateViewport = (el: HTMLElement) => Viewport
-type DestroyViewport = (vp: Viewport) => void
 
 function splitOptions<T extends { onReady?: UseKDrawReady }>(options?: T): {
   viewportOptions: Omit<T, 'onReady'> | undefined
@@ -42,13 +31,20 @@ function splitOptions<T extends { onReady?: UseKDrawReady }>(options?: T): {
   }
 }
 
-function useViewport(container: Ref<HTMLElement | null | undefined>, createViewport: CreateViewport, destroyViewport: DestroyViewport, onReady?: UseKDrawReady): UseKDrawResult {
+/**
+ * Создаёт viewport, когда контейнер появляется в DOM; снимает при unmount
+ * @param container 
+ * @param options 
+ * @returns 
+ */
+export function useKDraw(container: Ref<HTMLElement | null | undefined>, options?: UseKDrawOptions): UseKDrawResult {
+  const { viewportOptions, onReady } = splitOptions(options)
   const vp = shallowRef<Viewport | null>(null)
 
   const destroy = (): void => {
     const current = vp.value
     if (current) {
-      destroyViewport(current)
+      current.remove()
     }
     vp.value = null
   }
@@ -58,7 +54,7 @@ function useViewport(container: Ref<HTMLElement | null | undefined>, createViewp
       destroy()
     }
 
-    const next = createViewport(el)
+    const next = viewport(el, viewportOptions)
     vp.value = next
 
     if (onReady) {
@@ -90,40 +86,4 @@ function useViewport(container: Ref<HTMLElement | null | undefined>, createViewp
   return { viewport: vp }
 }
 
-/**
- * Создаёт карту, когда контейнер появляется в DOM; снимает при unmount.
- * @param container 
- * @param options 
- * @returns 
- */
-export function useKDraw(container: Ref<HTMLElement | null | undefined>, options?: UseKDrawOptions): UseKDrawResult {
-  const { viewportOptions, onReady } = splitOptions(options)
-
-  return useViewport(
-    container,
-    (el) => viewport(el, viewportOptions),
-    (vp) => {
-      vp.remove()
-    },
-    onReady
-  )
-}
-
-/**
- * Создаёт plane viewport, когда контейнер появляется в DOM; снимает при unmount
- * @param container 
- * @param options 
- * @returns 
- */
 export { usePolygonDraw } from './use-polygon-draw'
-
-export function useKDrawPlane(container: Ref<HTMLElement | null | undefined>, options?: UseKDrawPlaneOptions): UseKDrawPlaneResult {
-  const { viewportOptions, onReady } = splitOptions(options)
-
-  return useViewport(
-    container,
-    (el) => createPlaneViewport(el, viewportOptions),
-    destroyPlaneViewport,
-    onReady
-  )
-}

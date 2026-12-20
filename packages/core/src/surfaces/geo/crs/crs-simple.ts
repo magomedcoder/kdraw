@@ -4,7 +4,7 @@ import { LonLat } from '../projection/projection-lon-lat'
 import { toTransformation } from '../../../kernel/math/transformation'
 
 /**
- * Плоская CRS без Земли: схемы и графы (createPlaneViewport / viewport + crs: CRS.Simple).
+ * Плоская CRS без Земли: схемы и графы (viewport + crs: CRS.Simple).
  * Схемные координаты: x = lng-ось (вправо на экране), y = lat-ось (вверх до flip).
  * Для тайлов OSM - EPSG:3857.
  */

@@ -1,49 +1,5 @@
 import type { Viewport } from '../scene/viewport'
-import { toXY } from '../surfaces/geo/xy'
-import type { XYExpression } from '../surfaces/geo/xy'
-
-export type MapPinXY = {
-  x: number
-  y: number
-}
-
-type MapPinXYInput = XYExpression | {
-  lng: number
-  lat: number
-} | null | undefined
-
-export function toCanvasXY (v: MapPinXYInput): MapPinXY {
-  if (v == null) {
-    return {
-      x: 0,
-      y: 0
-    }
-  }
-  if (Array.isArray(v)) {
-    return {
-      x: Number(v[0]),
-      y: Number(v[1])
-    }
-  }
-  if (typeof v === 'object' && 'lng' in v && 'lat' in v && v.lng != null && v.lat != null) {
-    return {
-      x: Number(v.lng),
-      y: Number(v.lat)
-    }
-  }
-  const xy = toXY(v as XYExpression)
-  return {
-    x: Number(xy?.x ?? 0),
-    y: Number(xy?.y ?? 0)
-  }
-}
-
-let pinSeq = 0
-
-export function nextCanvasItemId (prefix = 'pin'): string {
-  pinSeq += 1
-  return `${prefix}|${pinSeq}`
-}
+import type { MarkerXY } from '../geometry-model/marker/marker.types'
 
 export type MapPinTooltipOptions = {
   tooltipClassName?: string
@@ -51,7 +7,7 @@ export type MapPinTooltipOptions = {
 
 export class MapPinTooltip {
   private _el: HTMLElement | null = null
-  private _xy: MapPinXY | null = null
+  private _xy: MarkerXY | null = null
   private _iconTop = 8
   private _right = 0
   private readonly _tooltipClassName: string
@@ -67,7 +23,7 @@ export class MapPinTooltip {
     return !!this._el && this._el.style.display !== 'none'
   }
 
-  show (xy: MapPinXY, html: string, iconTop = 8, rightOffset = 0): void {
+  show (xy: MarkerXY, html: string, iconTop = 8, rightOffset = 0): void {
     const map = this._getMap()
     if (!map || !html) {
       return
@@ -92,7 +48,7 @@ export class MapPinTooltip {
     }
   }
 
-  place (xy?: MapPinXY): void {
+  place (xy?: MarkerXY): void {
     const map = this._getMap()
     if (xy) {
       this._xy = xy

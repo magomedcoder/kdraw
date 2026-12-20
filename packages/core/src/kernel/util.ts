@@ -59,14 +59,25 @@ const stampIds = new WeakMap<object, number>()
 /**
  * Уникальный ID объекта (WeakMap + зеркало `_kdraw_id` для DOM / getKdrawId).
  */
+function writeStampId(obj: Stamped, id: number): void {
+  try {
+    if (obj._kdraw_id !== id) {
+      obj._kdraw_id = id
+    }
+  } catch {
+
+  }
+}
+
 export function stamp(obj: Stamped | object | ((...args: unknown[]) => unknown)): number {
   const target = obj as object
+  const stamped = obj as Stamped
   const cached = stampIds.get(target)
   if (cached != null) {
+    writeStampId(stamped, cached)
     return cached
   }
 
-  const stamped = obj as Stamped
   if (stamped._kdraw_id != null) {
     stampIds.set(target, stamped._kdraw_id)
     return stamped._kdraw_id
@@ -74,11 +85,7 @@ export function stamp(obj: Stamped | object | ((...args: unknown[]) => unknown))
 
   const id = ++lastId
   stampIds.set(target, id)
-  try {
-    stamped._kdraw_id = id
-  } catch {
-
-  }
+  writeStampId(stamped, id)
   return id
 }
 

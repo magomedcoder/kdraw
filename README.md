@@ -29,11 +29,10 @@ yarn add @kdraw/core@git+https://github.com/magomedcoder/kdraw.git#path:packages
 
 
 ```ts
-import { viewport, polyline, circleMarker, toXY, XY, featureGroup } from '@kdraw/core'
+import { viewport, polyline, circleMarker, toXY, XY, featureGroup, CRS } from '@kdraw/core'
 import { tileLayer } from '@kdraw/core/geo' // карта / тайлы
-import { createPlaneViewport, destroyPlaneViewport } from '@kdraw/core/plane'
-import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на plane
-import { useKDraw, useKDrawPlane } from '@kdraw/vue' // Vue 3
+import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на CRS.Simple
+import { useKDraw } from '@kdraw/vue' // Vue 3
 ```
 
 
@@ -136,20 +135,14 @@ const kd = viewport(document.getElementById('map')!, {
   // uiPrint: false, // не рисовать UI-проход при печати
 })
 
-// Схема
-const kd = createPlaneViewport(el, {
-  center: {
-    x: 0,
-    y: 0
-  },
-  zoom: 0,
-  minZoom: -2,
-  maxZoom: 2,
+// Схема: CRS.Simple сам даёт zoom 0, min/max -2/2, zoomSnap 0.25
+const kd = viewport(el, {
+  crs: CRS.Simple,
+  center: [0, 0],
   renderer: new LabelText({
     collisionFlg: false
   })
 })
-destroyPlaneViewport(plane)
 
 kd.remove()
 kd.whenReady(() => console.log('ready'))
@@ -739,24 +732,6 @@ ruler.show(false)
 
 Нужен editable: true
 
-### useTool / registry
-
-```ts
-import { useTool, releaseTool, releaseAllTools, getTool, listTools, drawPolylineTool, drawPolygonTool, drawPointTool, vertexEditTool } from '@kdraw/core'
-
-const draw = useTool(kd, drawPolylineTool({
-  color: '#e11'
-}))
-useTool(kd, drawPolygonTool())
-getTool(kd, 'draw-polyline')
-listTools(kd)
-releaseTool(kd, draw)
-releaseAllTools(kd)
-
-const line = polyline(xys).addTo(kd)
-useTool(line, vertexEditTool(kd))
-```
-
 ### editTools
 
 ```ts
@@ -819,15 +794,12 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 ### Graph на plane @kdraw/core/graph
 
 ```ts
-import { LabelText, createDocument } from '@kdraw/core'
-import { createPlaneViewport } from '@kdraw/core/plane'
+import { CRS, LabelText, createDocument, viewport } from '@kdraw/core'
 import { mountGraphScene } from '@kdraw/core/graph'
 
-const map = createPlaneViewport(el, {
-  center: {
-    x: 0,
-    y: 0
-  },
+const map = viewport(el, {
+  crs: CRS.Simple,
+  center: [0, 0],
   zoom: -1,
   renderer: new LabelText({
     collisionFlg: false
@@ -878,8 +850,8 @@ const mount = mountGraphScene(layers, {
 
 ```ts
 import { ref } from 'vue'
-import { tileLayer } from '@kdraw/core'
-import { useKDraw, useKDrawPlane } from '@kdraw/vue'
+import { CRS, LabelText, polyline, tileLayer } from '@kdraw/core'
+import { useKDraw } from '@kdraw/vue'
 
 const el = ref<HTMLElement | null>(null)
 
@@ -897,14 +869,9 @@ const { viewport } = useKDraw(el, {
 })
 
 // Схема
-useKDrawPlane(el, {
-  center: {
-    x: 0,
-    y: 0
-  },
-  zoom: 0,
-  minZoom: -2,
-  maxZoom: 2,
+useKDraw(el, {
+  crs: CRS.Simple,
+  center: [0, 0],
   renderer: new LabelText({
     collisionFlg: false
   }),
@@ -924,10 +891,9 @@ viewport.value?.whenReady(() => {
 </template>
 ```
 
-`useKDraw(container, options?)` -> `{ viewport }`  
-`useKDrawPlane(container, options?)` -> `{ viewport }`
+`useKDraw(container, options?)` -> `{ viewport }`
 
 - создаёт viewport, когда `container` появляется в DOM
-- `remove()` / `destroyPlaneViewport` при unmount или `container = null`
+- `remove()` при unmount или `container = null`
 - `options.onReady(kd)` - после готовности (как `kd.whenReady`)
 

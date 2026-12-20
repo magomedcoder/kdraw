@@ -11,6 +11,8 @@ import type { XYBounds } from '../../surfaces/geo/xy-bounds'
 import type { XY } from '../../surfaces/geo/xy'
 import type { LayerHost } from '../../scene/object'
 import type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerIconOptions, MarkerXY, } from './marker.types'
+import { MapPinTooltip } from '../../markers/map-canvas-utils'
+import { readTipContent } from '../../markers/canvas-item-tip'
 export type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, } from './marker.types'
 
 /**
@@ -126,6 +128,7 @@ export class Marker extends SceneObject {
   private _imageLookup: MarkerImageLookup = {}
 
   private _openToolTip?: MarkerItem
+  private _tipBox?: MapPinTooltip
 
   private _dragItem: MarkerItem | null = null
   private _dragMoved = false
@@ -219,6 +222,7 @@ export class Marker extends SceneObject {
         return
       }
 
+      this._prepareItem(marker)
       const xy = marker.getXY()
       const isDisplaying = !!mapBounds?.contains(xy)
       const [markerData, xyData] = this._addMarker(marker, xy, isDisplaying)
@@ -235,6 +239,7 @@ export class Marker extends SceneObject {
   }
 
   public addMarker(marker: MarkerItem): void {
+    this._prepareItem(marker)
     const xy = marker.getXY()
     const isDisplaying = !!this._map?.getBounds().contains(xy)
     const [markerData, xyData] = this._addMarker(marker, xy, isDisplaying)
@@ -318,6 +323,7 @@ export class Marker extends SceneObject {
 
   public onAdd(map: ViewportInstance): void {
     this._map = map
+    this._tipBox = new MapPinTooltip(() => this._map)
     if (!this._canvas) {
       this._initCanvas()
     }
@@ -368,6 +374,9 @@ export class Marker extends SceneObject {
     window.removeEventListener('pointermove', this._onDomPointerMove, true)
     window.removeEventListener('pointerup', this._onDomPointerUp, true)
     this._dragItem = null
+    this._tipBox?.destroy()
+    this._tipBox = undefined
+    this._openToolTip = undefined
   }
 
   public addTo(map: LayerHost): this {
@@ -452,6 +461,33 @@ export class Marker extends SceneObject {
 
   public addOnContextMenuListener(listener: MarkerListener): void {
     this._onContextMenuListeners.push(listener)
+  }
+
+  private _prepareItem(marker: MarkerItem): void {
+    if (marker._ui_tile_id == null) {
+      marker._ui_tile_id = `marker|${Util.stamp(marker)}`
+    }
+
+    const layer = this
+    marker.openTooltip = () => {
+      const tip = readTipContent(marker)
+      if (!tip || !layer._tipBox || !layer._map) {
+        return
+      }
+      if (layer._openToolTip && layer._openToolTip !== marker) {
+        layer._tipBox.hide()
+      }
+      layer._openToolTip = marker
+      const xy = marker.getXY()
+      const size = marker.options.hitSize ?? marker.options.icon?.options.iconSize
+      layer._tipBox.show(xy, tip, size ? size[1] / 2 : (Number(marker.options.radius) || 6) + 2)
+    }
+    marker.closeTooltip = () => {
+      if (layer._openToolTip === marker) {
+        layer._tipBox?.hide()
+        delete layer._openToolTip
+      }
+    }
   }
 
   private _addMarker(marker: MarkerItem, xy: MarkerXY, isDisplaying: boolean): [MarkerData, MarkerData] {
@@ -826,6 +862,9 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
 
   private _reset(): void {
     this.redraw()
+    if (this._openToolTip) {
+      this._tipBox?.place(this._openToolTip.getXY())
+    }
   }
 
   /**
@@ -928,6 +967,7 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
 
     if (this._openToolTip) {
       this._openToolTip.closeTooltip()
+      this._tipBox?.hide()
       delete this._openToolTip
     }
 
@@ -935,9 +975,13 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
 
     if (ret.length > 0) {
       this._requireViewport().getContainer().style.cursor = 'pointer'
-      if (ret[0].data.getTooltip()) {
+      const tip = readTipContent(ret[0].data)
+      if (tip) {
         this._openToolTip = ret[0].data
         ret[0].data.openTooltip()
+        const xy = ret[0].data.getXY()
+        const size = ret[0].data.options.hitSize ?? ret[0].data.options.icon?.options.iconSize
+        this._tipBox?.show(xy, tip, size ? size[1] / 2 : (Number(ret[0].data.options.radius) || 6) + 2)
       }
       this._onHoverListeners.forEach((listener) => listener(event as MarkerLayerEvent, ret))
     } else {

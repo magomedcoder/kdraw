@@ -1,4 +1,37 @@
+import { toXY, type XYExpression } from '../../surfaces/geo/xy'
 import type { MarkerItem, MarkerXY, CreateMarkerItemOptions, MarkerIconOptions } from './marker.types'
+
+let markerItemSeq = 0
+
+function nextMarkerItemId(): string {
+  markerItemSeq += 1
+  return `marker|${markerItemSeq}`
+}
+
+function asTipHtml(content: unknown): string {
+  if (content == null) {
+    return ''
+  }
+  if (typeof content === 'string') {
+    return content
+  }
+  if (typeof (content as { outerHTML?: string })?.outerHTML === 'string') {
+    return String((content as { outerHTML: string }).outerHTML)
+  }
+  return String(content)
+}
+
+function toMarkerXY(xy: XYExpression): MarkerXY {
+  const parsed = toXY(xy)
+  if (!parsed) {
+    throw new Error('Недопустимый XY маркера')
+  }
+
+  return {
+    x: parsed.x,
+    y: parsed.y,
+  }
+}
 
 /**
  * Лёгкий item для слоя Marker.
@@ -6,11 +39,9 @@ import type { MarkerItem, MarkerXY, CreateMarkerItemOptions, MarkerIconOptions }
  * @returns 
  */
 export function createMarkerItem(opts: CreateMarkerItemOptions): MarkerItem {
-  let xy: MarkerXY = {
-    x: opts.xy.x,
-    y: opts.xy.y
-  }
+  let xy: MarkerXY = toMarkerXY(opts.xy)
   const iconOpts: MarkerIconOptions | undefined = opts.icon?.options
+  let tipHtml = opts.tooltip ?? ''
 
   const item: MarkerItem = {
     getXY() {
@@ -23,7 +54,26 @@ export function createMarkerItem(opts: CreateMarkerItemOptions): MarkerItem {
       return null
     },
     getTooltip() {
-      return null
+      if (!tipHtml) {
+        return null
+      }
+
+      return {
+        getContent: () => tipHtml,
+      }
+    },
+    bindTooltip(content: unknown) {
+      tipHtml = asTipHtml(content)
+      return item
+    },
+    setTooltipContent(content: unknown) {
+      tipHtml = asTipHtml(content)
+      return item
+    },
+    unbindTooltip() {
+      tipHtml = ''
+      item.closeTooltip()
+      return item
     },
     openPopup() {},
     openTooltip() {},
@@ -50,7 +100,7 @@ export function createMarkerItem(opts: CreateMarkerItemOptions): MarkerItem {
       interactive: opts.interactive,
     },
     canvas_img: undefined as unknown as HTMLImageElement,
-    _ui_tile_id: undefined,
+    _ui_tile_id: opts.id ?? nextMarkerItemId(),
   }
 
   if (opts.meta) {
