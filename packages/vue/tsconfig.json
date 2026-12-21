@@ -17,14 +17,15 @@
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "dist",
-    "rootDir": ".",
+    "rootDir": "src",
     "verbatimModuleSyntax": false,
     "types": []
   },
   "include": [
-    "index.ts"
+    "src/**/*.ts"
   ],
   "exclude": [
-    "dist"
+    "dist",
+    "example"
   ]
 }

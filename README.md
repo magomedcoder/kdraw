@@ -29,10 +29,10 @@ yarn add @kdraw/core@git+https://github.com/magomedcoder/kdraw.git#path:packages
 
 
 ```ts
-import { viewport, polyline, circleMarker, toXY, XY, featureGroup, CRS } from '@kdraw/core'
+import { createKDraw, polyline, circleMarker, toXY, XY, featureGroup, CRS } from '@kdraw/core'
 import { tileLayer } from '@kdraw/core/geo' // карта / тайлы
 import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на CRS.Simple
-import { useKDraw } from '@kdraw/vue' // Vue 3
+import { KDraw, useKDraw } from '@kdraw/vue' // Vue 3
 ```
 
 
@@ -124,7 +124,7 @@ p.toString()
 
 ```ts
 // Карта
-const kd = viewport(document.getElementById('map')!, {
+const kd = createKDraw(document.getElementById('map')!, {
   center: [37.61, 55.75],
   zoom: 12,
   minZoom: 2,
@@ -136,7 +136,7 @@ const kd = viewport(document.getElementById('map')!, {
 })
 
 // Схема: CRS.Simple сам даёт zoom 0, min/max -2/2, zoomSnap 0.25
-const kd = viewport(el, {
+const kd = createKDraw(el, {
   crs: CRS.Simple,
   center: [0, 0],
   renderer: new LabelText({
@@ -658,19 +658,19 @@ tiles.bringToBack()
 CRS:
 
 ```ts
-viewport(el, {
+createKDraw(el, {
   crs: EPSG3857,
   center: [...],
   zoom: 10
 })
 
-viewport(el, {
+createKDraw(el, {
   crs: EPSG3395,
   center: [...],
   zoom: 10
 })
 
-viewport(el, {
+createKDraw(el, {
   crs: CRS.Simple,
   center: [0, 0],
   zoom: 0
@@ -685,7 +685,7 @@ viewport(el, {
 const labels = new LabelText({
   collisionFlg: true
 })
-const kd = viewport(el, {
+const kd = createKDraw(el, {
   center: [0, 0],
   zoom: 0,
   crs: CRS.Simple,
@@ -755,7 +755,7 @@ line.editEnabled()
 ## 10. Контекстное меню
 
 ```ts
-const kd = viewport(el, {
+const kd = createKDraw(el, {
   center: [37.61, 55.75],
   zoom: 12,
   contextmenu: true,
@@ -794,10 +794,10 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 ### Graph на plane @kdraw/core/graph
 
 ```ts
-import { CRS, LabelText, createDocument, viewport } from '@kdraw/core'
+import { CRS, LabelText, createDocument, createKDraw } from '@kdraw/core'
 import { mountGraphScene } from '@kdraw/core/graph'
 
-const map = viewport(el, {
+const map = createKDraw(el, {
   crs: CRS.Simple,
   center: [0, 0],
   zoom: -1,
@@ -848,52 +848,32 @@ const mount = mountGraphScene(layers, {
 
 ## 12. Vue (@kdraw/vue)
 
-```ts
-import { ref } from 'vue'
-import { CRS, LabelText, polyline, tileLayer } from '@kdraw/core'
-import { useKDraw } from '@kdraw/vue'
+```vue
+<script setup lang="ts">
+import { tileLayer } from '@kdraw/core'
+import { KDraw, useKDraw } from '@kdraw/vue'
 
-const el = ref<HTMLElement | null>(null)
-
-// Карта
-const { viewport } = useKDraw(el, {
+const kd = useKDraw({
   center: [37.61, 55.75],
   zoom: 12,
   editable: true,
   contextmenu: true,
-  onReady(kd) {
-    tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-    }).addTo(kd)
-  },
 })
 
-// Схема
-useKDraw(el, {
-  crs: CRS.Simple,
-  center: [0, 0],
-  renderer: new LabelText({
-    collisionFlg: false
-  }),
-  onReady(kd) {
-    polyline([[10, 10], [100, 100]]).addTo(kd)
-  },
-})
+tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+}).addTo(kd)
+</script>
 
-viewport.value?.whenReady(() => {
-  viewport.value?.setZoom(14)
-})
-```
-
-```vue
 <template>
-  <div ref="el" />
+  <KDraw :kd="kd" />
 </template>
 ```
 
-`useKDraw(container, options?)` -> `{ viewport }`
+`const kd = useKDraw(options?)` -> handle с методами `Viewport`
 
-- создаёт viewport, когда `container` появляется в DOM
-- `remove()` при unmount или `container = null`
-- `options.onReady(kd)` - после готовности (как `kd.whenReady`)
+- `<KDraw :kd="kd" />` создаёт контейнер и вызывает `createKDraw`
+- `layer.addTo(kd)`, `kd.setZoom()`, `kd.fitBounds()` - как в ядре
+- слои можно добавлять сразу: handle ставит `addLayer` в очередь до монтирования
+- `remove()` при unmount компонента
 

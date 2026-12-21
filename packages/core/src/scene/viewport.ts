@@ -147,7 +147,7 @@ type ZoomAnimState = {
  * Viewport: контейнер, CRS, слои, handlers.
  * Вид / DOM / CRS - в теле класса; zoom-anim, panes, layers - Object.assign из viewport-*.ts.
  *
- * const map = kdraw.viewport(el, { 
+ * const kd = createKDraw(el, {
  *   center: [55.755819, 37.617644],
  *   zoom: 12
  * })
@@ -1643,12 +1643,12 @@ Viewport.defaultOptions = {
 }
 
 /**
- * Фабрика карты: DOM id или элемент + опции
- * @param id 
- * @param options 
- * @returns 
+ * Создаёт карту или схему: DOM id или элемент + опции
+ * @param id
+ * @param options
+ * @returns
  */
-export function viewport(id: string | HTMLElement, options?: ViewportOptions) {
+export function createKDraw(id: string | HTMLElement, options?: ViewportOptions) {
   return new Viewport(id, options)
 }
 

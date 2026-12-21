@@ -1,4 +1,5 @@
-import RBush from 'rbush'
+import { SpatialGrid } from '../../kernel/spatial-grid'
+import { SpatialIndex } from '../../kernel/spatial-index'
 import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
 import { SceneObject } from '../../scene/object'
@@ -16,13 +17,8 @@ import { readTipContent } from '../../markers/canvas-item-tip'
 export type { MarkerItem, MarkerPoint, MarkerData, MarkerImageLookup, MarkerLayerOptions, MarkerLabelStyle, MarkerXY, CreateMarkerItemOptions, } from './marker.types'
 
 /**
- * Высокопроизводительный canvas-слой для большого числа маркеров (пространственный индекс rbush)
+ * Высокопроизводительный canvas-слой для большого числа маркеров: SpatialIndex для xy, SpatialGrid для screen hit-test
  */
-
-type RBushIndex = RBush<MarkerData> & {
-  dirty: number
-  total: number
-}
 
 const DEFAULT_HIT = 16
 
@@ -68,6 +64,18 @@ function hitRectAt(marker: MarkerItem, pos: MarkerPoint) {
   }
 }
 
+function writeHitRect(out: MarkerData, marker: MarkerItem, pos: MarkerPoint): void {
+  const [w, h] = hitSizeOf(marker)
+  const off = marker.options.hitOffset
+  const cx = pos.x + (off ? off[0] : 0)
+  const cy = pos.y + (off ? off[1] : 0)
+  out.minX = cx - w / 2
+  out.minY = cy - h / 2
+  out.maxX = cx + w / 2
+  out.maxY = cy + h / 2
+  out.data = marker
+}
+
 type MarkerLayerEvent = KdrawEvent & {
   originalEvent: MouseEvent
   containerPoint: Point
@@ -99,14 +107,15 @@ export class Marker extends SceneObject {
   private _bufferSize = { x: 0, y: 0 }
   private _visible = true
 
-  private _markers: RBushIndex = Object.assign(new RBush<MarkerData>(), { 
-    dirty: 0,
-    total: 0 
-  })
-  private _xyMarkers: RBushIndex = Object.assign(new RBush<MarkerData>(), { 
-    dirty: 0,
-    total: 0
-  })
+  private _markers = new SpatialGrid<MarkerData>()
+  private _xyMarkers = new SpatialIndex<MarkerData>()
+  private _xyTotal = 0
+  private _xyDirty = 0
+  private _xyHits: MarkerData[] = []
+  private _screenHits: MarkerData[] = []
+  private _screenMarkers: MarkerData[] = []
+  private _mapBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+  private _hitBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
 
   /**
    * Локальная ссылка; SceneObject._map тоже выставляется при addLayer
@@ -180,32 +189,38 @@ export class Marker extends SceneObject {
       return
     }
 
-    if (this._xyMarkers.total > 0 && this._xyMarkers.dirty / this._xyMarkers.total >= 0.1) {
+    if (this._xyTotal > 0 && this._xyDirty / this._xyTotal >= 0.1) {
       const rebuilt = this._xyMarkers.all()
       this._xyMarkers.clear()
       this._xyMarkers.load(rebuilt)
-      this._xyMarkers.dirty = 0
+      this._xyDirty = 0
     }
 
     const mapBounds = map.getBounds()
-    const mapBoxCoords = {
-      minX: mapBounds.getWest(),
-      minY: mapBounds.getSouth(),
-      maxX: mapBounds.getEast(),
-      maxY: mapBounds.getNorth(),
-    }
+    this._mapBox.minX = mapBounds.getWest()
+    this._mapBox.minY = mapBounds.getSouth()
+    this._mapBox.maxX = mapBounds.getEast()
+    this._mapBox.maxY = mapBounds.getNorth()
 
-    const markersInBounds = this._xyMarkers.search(mapBoxCoords)
-    const screenMarkers: MarkerData[] = [] // Отдельный буфер: не смешивать с xy-rebuild
+    const markersInBounds = this._xyMarkers.search(this._mapBox, this._xyHits)
+    const screenMarkers = this._screenMarkers
+    let screenCount = 0
 
     for (let i = 0; i < markersInBounds.length; i++) {
       const markerData = markersInBounds[i]
       const pointPos = map.xyToContainerPoint(markerData.data.getXY())
       this._drawMarker(markerData.data, pointPos)
       if (isHittable(markerData.data)) {
-        screenMarkers.push({ ...hitRectAt(markerData.data, pointPos), data: markerData.data })
+        let slot = screenMarkers[screenCount]
+        if (!slot) {
+          slot = { minX: 0, minY: 0, maxX: 0, maxY: 0, data: markerData.data }
+          screenMarkers[screenCount] = slot
+        }
+        writeHitRect(slot, markerData.data, pointPos)
+        screenCount++
       }
     }
+    screenMarkers.length = screenCount
 
     this._markers.clear()
     this._markers.load(screenMarkers)
@@ -313,8 +328,8 @@ export class Marker extends SceneObject {
     }
 
     this._xyMarkers.remove(markerData, (a: MarkerData, b: MarkerData) => a.data._ui_tile_id === b.data._ui_tile_id)
-    this._xyMarkers.total--
-    this._xyMarkers.dirty++
+    this._xyTotal--
+    this._xyDirty++
 
     if (isDisplaying && redraw) {
       this.redraw()
@@ -354,6 +369,8 @@ export class Marker extends SceneObject {
     container.addEventListener('click', this._onDomClickCapture, true)
     container.addEventListener('contextmenu', this._onDomContextMenuCapture, true)
     container.addEventListener('pointerdown', this._onDomPointerDownCapture, true)
+
+    this._reset()
   }
 
   public onRemove(map: ViewportInstance): void {
@@ -387,6 +404,8 @@ export class Marker extends SceneObject {
   public clearLayers(): void {
     this._xyMarkers.clear()
     this._markers.clear()
+    this._xyTotal = 0
+    this._xyDirty = 0
     this.redraw()
   }
 
@@ -409,12 +428,11 @@ export class Marker extends SceneObject {
     }
 
     const pad = Math.max(0, Number(radiusPx) || 0)
-    const found = this._markers.search({
-      minX: x - pad,
-      minY: y - pad,
-      maxX: x + pad,
-      maxY: y + pad,
-    }) as MarkerData[]
+    this._hitBox.minX = x - pad
+    this._hitBox.minY = y - pad
+    this._hitBox.maxX = x + pad
+    this._hitBox.maxY = y + pad
+    const found = this._markers.search(this._hitBox, this._screenHits)
     const out: MarkerItem[] = []
     const seen = new Set<MarkerItem>()
     for (const item of found || []) {
@@ -437,13 +455,11 @@ export class Marker extends SceneObject {
       return
     }
 
-    const box = {
-      minX: bounds.getWest(),
-      minY: bounds.getSouth(),
-      maxX: bounds.getEast(),
-      maxY: bounds.getNorth()
-    }
-    const found = this._xyMarkers.search(box) as MarkerData[]
+    this._mapBox.minX = bounds.getWest()
+    this._mapBox.minY = bounds.getSouth()
+    this._mapBox.maxX = bounds.getEast()
+    this._mapBox.maxY = bounds.getNorth()
+    const found = this._xyMarkers.search(this._mapBox, this._xyHits)
     for (const item of found) {
       if (item?.data) {
         callback(item.data)
@@ -491,12 +507,6 @@ export class Marker extends SceneObject {
   }
 
   private _addMarker(marker: MarkerItem, xy: MarkerXY, isDisplaying: boolean): [MarkerData, MarkerData] {
-    const pointPos = this._requireViewport().xyToContainerPoint(xy)
-    const markerData = {
-      ...hitRectAt(marker, pointPos),
-      data: marker,
-    }
-
     const xyData = {
       minX: xy.x,
       minY: xy.y,
@@ -505,8 +515,24 @@ export class Marker extends SceneObject {
       data: marker,
     }
 
-    this._xyMarkers.dirty++
-    this._xyMarkers.total++
+    this._xyDirty++
+    this._xyTotal++
+
+    if (!this._map) {
+      return [{
+        minX: 0,
+        minY: 0,
+        maxX: 0,
+        maxY: 0,
+        data: marker,
+      }, xyData]
+    }
+
+    const pointPos = this._map.xyToContainerPoint(xy)
+    const markerData = {
+      ...hitRectAt(marker, pointPos),
+      data: marker,
+    }
 
     if (isDisplaying) {
       this._drawMarker(marker, pointPos)
@@ -900,12 +926,11 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
       return []
     }
 
-    return this._markers.search({
-      minX: x,
-      minY: y,
-      maxX: x,
-      maxY: y
-    }) as MarkerData[]
+    this._hitBox.minX = x
+    this._hitBox.minY = y
+    this._hitBox.maxX = x
+    this._hitBox.maxY = y
+    return this._markers.search(this._hitBox, this._screenHits)
   }
 
   private _kdrawEventFromDom(e: MouseEvent, type: string): MarkerLayerEvent {

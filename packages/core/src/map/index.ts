@@ -20,7 +20,7 @@ ViewportWithHandlers.TouchZoom = TouchZoom
 
 setMapHandlersInstaller(installMapHandlers)
 
-export { Viewport, viewport } from '../scene/viewport'
+export { Viewport, createKDraw } from '../scene/viewport'
 export type { ViewportOptions, ViewportConstructor } from '../scene/viewport'
 export { Ruler } from './ruler'
 export * from './overlap'

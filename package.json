@@ -6,7 +6,8 @@
   "license": "",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "packages/vue/example"
   ],
   "scripts": {
     "typecheck": "yarn workspace @kdraw/core typecheck && yarn workspace @kdraw/vue typecheck",
