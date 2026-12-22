@@ -8,8 +8,10 @@ import { DomEvent } from '../kernel/dom/index'
 import type { KdrawEvent } from '../kernel/events'
 import { layoutToSceneXY, sceneToLayoutXY, type GraphPoint } from './coords'
 import { edgeLayoutPath } from './path'
+import { graphKindDash, graphNodeLabelLines, graphPortDisplayName } from './node-label'
 import type { GraphEdgeInput, GraphEdgeStyle, GraphMountHandlers, GraphMountHost, GraphNodeInput, GraphPortAnchor, GraphSceneInput, } from './types'
 export type { GraphMountHost, GraphNodeInput, GraphEdgeInput, GraphEdgeStyle, GraphSceneInput, GraphMountHandlers, GraphNodeVisual, GraphPortVisual, GraphPortAnchor, } from './types'
+export { wrapGraphLabel, graphNodeLabelLines, truncatePortName } from './node-label'
 
 export type GraphMountedNode = {
   id: string
@@ -132,40 +134,43 @@ function defaultAnchors (node: GraphNodeInput): GraphPortAnchor[] {
   return out
 }
 
-function labelText (node: GraphNodeInput): string {
-  const v = node.visual
-  if (v.badge) {
-    return `${v.badge}: ${v.label}`
-  }
-  return v.label || node.id
-}
-
-function bodyStyle (node: GraphNodeInput) {
+function bodyStyle (node: GraphNodeInput, textSize?: number) {
   const v = node.visual
   const isSite = v.kind === 'site'
   const accent = v.isRoot ? '#0284c7' : v.highlighted ? '#64748b' : (v.stroke || '#3f3f46')
+  const size = textSize ?? (isSite ? 11 : 12)
+  const fill = v.isRoot
+    ? (v.fill === '#09090b' || v.fill === '#18181b' ? '#0c283a' : '#f0f9ff')
+    : (v.fill || (isSite ? '#f4f4f5' : '#ffffff'))
   return {
     stroke: true,
     color: accent,
     weight: v.isRoot || v.highlighted ? 2.5 : isSite ? 2 : 1.5,
     opacity: 1,
     fill: true,
-    fillColor: v.fill || (isSite ? '#f4f4f5' : '#ffffff'),
-    fillOpacity: 0.96,
+    fillColor: fill,
+    fillOpacity: isSite ? 0.72 : 0.96,
+    dashArray: isSite ? '6 4' : graphKindDash(v.kind),
     interactive: true,
     draggable: node.draggable !== false,
     bubblingMouseEvents: false,
-    text: labelText(node),
+    textLines: graphNodeLabelLines(node, size),
     textColor: v.textColor || '#18181b',
-    textSize: isSite ? 11 : 12,
+    textSize: size,
     textAlign: 'center' as const,
+    textFont: 'sans-serif',
+    textAnchor: isSite ? 'top' as const : 'center' as const,
+    textLineHeight: Math.round(size * 1.25),
   }
 }
 
-function portStyle (node: GraphNodeInput, root: boolean) {
+function portStyle (node: GraphNodeInput, root: boolean, anchor?: GraphPortAnchor, textSize?: number) {
   const v = node.visual
+  const radius = root ? 5 : 4
+  const name = anchor ? graphPortDisplayName(node, anchor) : ''
+  const inward = anchor?.side === 'out' ? -1 : 1
   return {
-    radius: root ? 5 : 4,
+    radius,
     stroke: true,
     color: root ? '#0284c7' : (v.portStroke || v.stroke || '#27272a'),
     weight: 1.25,
@@ -175,6 +180,14 @@ function portStyle (node: GraphNodeInput, root: boolean) {
     fillOpacity: 1,
     interactive: true,
     bubblingMouseEvents: false,
+    text: name || undefined,
+    textColor: v.mutedColor || v.textColor || '#52525b',
+    textSize: textSize ?? 10,
+    textAlign: (anchor?.side === 'out' ? 'right' : 'left') as CanvasTextAlign,
+    textFont: 'sans-serif',
+    textBaseline: 'middle' as CanvasTextBaseline,
+    textOffsetX: name ? inward * (radius + 4) : 0,
+    textOffsetY: 0,
   }
 }
 
@@ -226,6 +239,36 @@ export function setNodeLayoutPosition (entry: GraphMountedNode | null | undefine
 }
 
 /**
+ * Масштаб подписей и портов под текущий zoom
+ * @param entry 
+ * @param metrics 
+ * @returns 
+ */
+export function applyGraphNodeMetrics (
+  entry: GraphMountedNode | null | undefined,
+  metrics: { textSize: number, portRadius: number, portTextSize?: number },
+) {
+  if (!entry) {
+    return
+  }
+  const node = entry.node
+  const isSite = node.visual.kind === 'site'
+  const textSize = isSite ? Math.max(8, metrics.textSize - 1) : metrics.textSize
+  entry.body.setStyle(bodyStyle(node, textSize))
+  const root = Boolean(node.visual.isRoot)
+  const anchors = defaultAnchors(node)
+  const radius = root ? Math.min(metrics.portRadius + 1, 8) : metrics.portRadius
+  const portText = metrics.portTextSize ?? Math.max(8, metrics.textSize - 2)
+  for (let i = 0; i < entry.ports.length; i++) {
+    const port = entry.ports[i]
+    port.setStyle({
+      ...portStyle(node, root, anchors[i], portText),
+      radius,
+    })
+  }
+}
+
+/**
  * Обновить visual/позицию существующих нод и пересобрать рёбра.
  * @param host 
  * @param mount 
@@ -245,13 +288,21 @@ export function updateGraphScene (host: GraphMountHost | null | undefined, mount
 
   for (const n of scene.nodes) {
     const entry = mount.nodes.get(n.id)!
+    if (entry.ports.length !== defaultAnchors(n).length) {
+      return false
+    }
+  }
+
+  for (const n of scene.nodes) {
+    const entry = mount.nodes.get(n.id)!
     entry.node = { ...n }
     entry.body.setBounds(nodeSceneBounds(n))
     entry.body.setStyle(bodyStyle(n))
     placePorts(n, entry.ports)
     const root = Boolean(n.visual.isRoot)
-    for (const port of entry.ports) {
-      port.setStyle(portStyle(n, root))
+    const anchors = defaultAnchors(n)
+    for (let i = 0; i < entry.ports.length; i++) {
+      entry.ports[i].setStyle(portStyle(n, root, anchors[i]))
     }
   }
   mount.edges = remountGraphEdges(host, mount.edges, scene)
@@ -276,7 +327,7 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
       const s = layoutToSceneXY(node.x + a.x, node.y + a.y)
       const portXY = toXY(s.x, s.y)
       if (!portXY) continue
-      const marker = circleMarker(portXY, portStyle(node, Boolean(v.isRoot)))
+      const marker = circleMarker(portXY, portStyle(node, Boolean(v.isRoot), a))
       const portKey = a.key
       marker.on('click', (e: unknown) => {
         DomEvent.stopPropagation(e as Event)

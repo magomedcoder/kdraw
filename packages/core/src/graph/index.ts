@@ -1,5 +1,6 @@
 export { layoutToSceneXY, sceneToLayoutXY} from './coords'
 export type { GraphPoint } from './coords'
 export { orthoPath, anchorPoint, edgeLayoutPath } from './path'
-export { mountGraphScene, remountGraphEdges, setNodeLayoutPosition, updateGraphScene } from './mount'
+export { mountGraphScene, remountGraphEdges, setNodeLayoutPosition, updateGraphScene, applyGraphNodeMetrics } from './mount'
+export { wrapGraphLabel, graphNodeLabelLines, truncatePortName } from './node-label'
 export type { GraphMountHost, GraphNodeInput, GraphEdgeInput, GraphEdgeStyle, GraphSceneInput, GraphMountedNode, GraphMountResult, GraphMountHandlers, GraphNodeVisual, GraphPortVisual, GraphPortAnchor } from './mount'

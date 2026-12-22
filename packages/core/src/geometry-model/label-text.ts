@@ -1,10 +1,10 @@
 import * as Util from '../kernel/util'
 import Browser from '../kernel/browser'
 import { toPoint } from '../kernel/math/point'
-import type { KdrawLabelTextRendererOptions } from '../types'
+import type { KdrawLabelTextRendererOptions, KdrawPathLabelItem, KdrawPathLabelLine, KdrawPathLabelOptions } from '../types'
 import { Renderer } from '../render/renderer'
 import { Canvas, type CanvasPathLayer } from '../render/canvas'
-import type { KdrawPathLabelOptions } from '../types'
+import type { KdrawPathLabelOptions as PathLabelOptions } from '../types'
 import { Point } from '../kernel/math/point'
 
 /**
@@ -23,7 +23,24 @@ export interface LabelTextRenderer {
 export type LabelTextConstructor = typeof LabelText
 
 type LabelTextPathLayer = CanvasPathLayer & {
-  options: CanvasPathLayer['options'] & KdrawPathLabelOptions
+  options: CanvasPathLayer['options'] & PathLabelOptions
+}
+
+function lineText (line: string | KdrawPathLabelLine): KdrawPathLabelLine {
+  if (typeof line === 'string') {
+    return { text: line }
+  }
+  return line
+}
+
+function hasLabelContent (options: KdrawPathLabelOptions): boolean {
+  if (options.text !== undefined && options.text !== '') {
+    return true
+  }
+  if (options.textLines?.some((line) => Boolean(lineText(line).text))) {
+    return true
+  }
+  return Boolean(options.textItems?.some((item) => Boolean(item.text)))
 }
 
 export class LabelText extends Canvas {
@@ -79,6 +96,14 @@ export class LabelText extends Canvas {
     super._update()
   }
 
+  override _updateStyle(layer: CanvasPathLayer) {
+    super._updateStyle(layer)
+    // Смена text / textLines иначе оставляет старую подпись в буфере
+    if (this._map) {
+      this._update()
+    }
+  }
+
   _updatePoly(layer: LabelTextPathLayer, closed: boolean) {
     super._updatePoly(layer, closed)
     this._text(this._ctxLabel, layer)
@@ -89,20 +114,84 @@ export class LabelText extends Canvas {
     this._text(this._ctxLabel, layer)
   }
 
-  _text(ctx: CanvasRenderingContext2D, layer: LabelTextPathLayer) {
-    if (layer.options.text === undefined) {
-      return
+  _font (size: number | undefined, font: string | undefined) {
+    const family = font || 'Courier'
+    if (size === undefined) {
+      return `11px ${family}`
     }
+    return `${size}px ${family}`
+  }
 
-    ctx.globalAlpha = 1
+  _anchorPoint (layer: LabelTextPathLayer): Point | null {
     let p: Point | undefined | null = layer._point
     if (p === undefined) {
       const parts = layer._parts
       if (!parts?.length || !parts[0]?.length) {
-        return
+        return null
+      }
+      if (layer.options.textAnchor === 'top') {
+        const ring = parts[0]
+        let minY = ring[0].y
+        let minX = ring[0].x
+        let maxX = ring[0].x
+        for (const pt of ring) {
+          if (pt.y < minY) {
+            minY = pt.y
+          }
+          if (pt.x < minX) {
+            minX = pt.x
+          }
+          if (pt.x > maxX) {
+            maxX = pt.x
+          }
+        }
+        return new Point((minX + maxX) / 2, minY + 16)
       }
       p = this._getCenter(parts[0])
     }
+    return p ?? null
+  }
+
+  _drawPlain (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    options: {
+      size?: number
+      color?: string
+      align?: CanvasTextAlign | ''
+      font?: string
+      baseline?: CanvasTextBaseline
+      rotate?: number
+    },
+  ) {
+    ctx.font = this._font(options.size, options.font)
+    if (options.align) {
+      ctx.textAlign = options.align
+    }
+    ctx.textBaseline = options.baseline || 'alphabetic'
+    ctx.lineWidth = 1.0
+    ctx.fillStyle = options.color || 'black'
+
+    if (options.rotate !== undefined && options.rotate > 0) {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(270 * Math.PI / 180)
+      ctx.fillText(text, 0, 0)
+      ctx.restore()
+      return
+    }
+    ctx.fillText(text, x, y)
+  }
+
+  _text(ctx: CanvasRenderingContext2D, layer: LabelTextPathLayer) {
+    if (!hasLabelContent(layer.options)) {
+      return
+    }
+
+    ctx.globalAlpha = 1
+    const p = this._anchorPoint(layer)
     if (!p) {
       return
     }
@@ -113,32 +202,79 @@ export class LabelText extends Canvas {
     }
     this._labelCollision[tempIdx] = true
 
-    if (layer.options.textSize === undefined) {
-      ctx.font = '11px Courier'
-    } else {
-      ctx.font = layer.options.textSize + 'px Courier'
+    const ox = Number(layer.options.textOffsetX) || 0
+    const oy = Number(layer.options.textOffsetY) || 0
+    const originX = p.x + ox
+    const originY = p.y + oy
+    const defaultSize = layer.options.textSize
+    const defaultColor = layer.options.textColor
+    const defaultAlign = layer.options.textAlign
+    const defaultFont = layer.options.textFont
+    const defaultBaseline = layer.options.textBaseline
+
+    const lines = layer.options.textLines?.map(lineText).filter((line) => line.text) || []
+    if (lines.length) {
+      const lineH = layer.options.textLineHeight || Math.round((defaultSize || 12) * 1.25)
+      const totalH = lineH * lines.length
+      const topMode = layer.options.textAnchor === 'top'
+      let y = topMode
+        ? originY
+        : originY - totalH / 2 + lineH / 2
+      for (const line of lines) {
+        this._drawPlain(ctx, line.text, originX, y, {
+          size: line.size ?? defaultSize,
+          color: line.color || defaultColor,
+          align: defaultAlign || 'center',
+          font: defaultFont || 'sans-serif',
+          baseline: 'middle',
+        })
+        y += lineH
+      }
+    } else if (layer.options.text !== undefined) {
+      this._drawPlain(ctx, layer.options.text, originX, originY, {
+        size: defaultSize,
+        color: defaultColor,
+        align: defaultAlign,
+        font: defaultFont,
+        baseline: defaultBaseline,
+        rotate: layer.options.textRotate,
+      })
     }
 
-    if (layer.options.textAlign !== undefined && layer.options.textAlign !== '') {
-      ctx.textAlign = layer.options.textAlign
+    for (const item of layer.options.textItems || []) {
+      if (!item.text) continue
+      this._drawItem(ctx, originX, originY, item, {
+        size: defaultSize,
+        color: defaultColor,
+        font: defaultFont,
+      })
     }
+  }
 
-    ctx.lineWidth = 1.0
-    if (layer.options.textColor === undefined) {
-      ctx.fillStyle = 'black'
-    } else {
-      ctx.fillStyle = layer.options.textColor
-    }
-
-    if (layer.options.textRotate !== undefined && layer.options.textRotate > 0) {
-      ctx.save()
-      ctx.translate(p.x, p.y)
-      ctx.rotate(270 * Math.PI / 180)
-      ctx.fillText(layer.options.text, 0, 0)
-      ctx.restore()
-    } else {
-      ctx.fillText(layer.options.text, p.x, p.y)
-    }
+  _drawItem (
+    ctx: CanvasRenderingContext2D,
+    originX: number,
+    originY: number,
+    item: KdrawPathLabelItem,
+    fallback: {
+      size?: number
+      color?: string
+      font?: string
+    },
+  ) {
+    this._drawPlain(
+      ctx,
+      item.text,
+      originX + (Number(item.offsetX) || 0),
+      originY + (Number(item.offsetY) || 0),
+      {
+        size: item.size ?? fallback.size,
+        color: item.color || fallback.color,
+        align: item.align || 'left',
+        font: item.font || fallback.font,
+        baseline: item.baseline || 'middle',
+      },
+    )
   }
 
   _getCenter(points: Point[]) {
@@ -153,11 +289,11 @@ export class LabelText extends Canvas {
     if (!len) {
       return null
     }
-    
+
     for (i = 0, halfDist = 0; i < len - 1; i++) {
       halfDist += points[i].distanceTo(points[i + 1]) / 2
     }
-    
+
     if (halfDist === 0) {
       return points[0]
     }
@@ -173,7 +309,7 @@ export class LabelText extends Canvas {
           p2.x - ratio * (p2.x - p1.x),
           p2.y - ratio * (p2.y - p1.y)
         ]
-        
+
         return toPoint(result[0], result[1])
       }
     }
