@@ -22,7 +22,7 @@ export { readTipContent, hasTipContent, clearLayerTip } from './markers/canvas-i
 export type { TipHandle } from './markers/canvas-item-tip'
 export { PolygonDrawController, polygonLayerToClosedGeom } from './tools/polygon-draw'
 export type { PolygonDrawMode, PolygonDrawPhase, PolygonDrawStyle, PolygonDrawState, PolygonDrawOptions, } from './tools/polygon-draw'
-export { DEFAULT_PIN_ICON, MapPin, MapPinSet, createMapPin } from './markers/map-pin'
+export { DEFAULT_PIN_ICON, DEFAULT_PIN_SIZE, DEFAULT_PIN_ANCHOR, MapPin, MapPinSet, createMapPin } from './markers/map-pin'
 export type { MapPinOptions } from './markers/map-pin'
 export type { LabelTextOptions, LabelTextRenderer } from './geometry-model/label-text'
 export type { ContextMenuItemOptions, ContextMenuShowData, LayerContextMenuMixin, ViewportContextMenuHandler } from './tools/map-context-menu'

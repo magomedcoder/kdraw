@@ -479,12 +479,12 @@ const pin = createMarkerItem({
     x: 37.61,
     y: 55.75
   },
-  icon: {
-    options: {
-      iconUrl: '/icons/pin.svg',
-      iconSize: [24, 24]
-    }
-  },
+  // icon: {
+  //   options: {
+  //     iconUrl: '/icons/pin.svg',
+  //     iconSize: [24, 24]
+  //   }
+  // },
   shape: 'none',
   label: 'A',
   labelStyle: {
@@ -711,12 +711,12 @@ pins.addMarker(createMarkerItem({
     x: 37.61,
     y: 55.75
   },
-  icon: {
-    options: {
-      iconUrl: '/icons/pin.svg',
-      iconSize: [24, 24]
-    }
-  }
+  // icon: {
+  //   options: {
+  //     iconUrl: '/icons/pin.svg',
+  //     iconSize: [24, 24]
+  //   }
+  // }
 }))
 
 const ruler = new Ruler(kd, {

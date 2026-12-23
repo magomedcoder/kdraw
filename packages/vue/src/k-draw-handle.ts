@@ -1,5 +1,5 @@
 import { createKDraw } from '@kdraw/core'
-import type { Viewport, ViewportOptions } from '@kdraw/core'
+import type { KdrawContextMenuHandler, KdrawEditableTools, Viewport, ViewportOptions } from '@kdraw/core'
 
 type KnownKey = {
   [K in keyof Viewport as string extends K ? never : number extends K ? never : K]: 0
@@ -19,6 +19,10 @@ export type KDrawHandle = {
   [K in ViewportMethod]: Viewport[K] extends (...args: infer Args) => infer Result
     ? (...args: Args) => Result extends Viewport ? KDrawHandle : Result
     : never
+} & {
+  editTools?: KdrawEditableTools
+  contextmenu?: KdrawContextMenuHandler
+  dragging?: Viewport['dragging']
 }
 
 export interface KDrawController {
@@ -27,6 +31,13 @@ export interface KDrawController {
 }
 
 const controllers = new WeakMap<KDrawHandle, KDrawController>()
+
+const handleProperties = new Set([
+  'editTools',
+  'contextmenu',
+  'dragging',
+  'boxZoom',
+])
 
 const readMethods = new Set([
   'project',
@@ -81,6 +92,10 @@ export function createKDrawHandle(options?: ViewportOptions): KDrawHandle {
 
       if (typeof prop !== 'string' || prop === 'then') {
         return undefined
+      }
+
+      if (handleProperties.has(prop)) {
+        return map ? (map as unknown as Record<string, unknown>)[prop] : undefined
       }
 
       return (...args: unknown[]) => {

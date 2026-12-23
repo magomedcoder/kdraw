@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { Marker, circle, circleMarker, createMarkerItem, polygon, polyline, rectangle, tileLayer } from '@kdraw/core'
+import { Marker, circle, circleMarker, createMarkerItem, polygon, polyline, rectangle } from '@kdraw/core'
 import { KDraw, useKDraw } from '@kdraw/vue'
+import DemoShell from '../components/DemoShell.vue'
+import { MAP_CENTER, addOsm } from '../lib/map'
 
 const kd = useKDraw({
-  center: [37.61, 55.75],
+  center: MAP_CENTER,
   zoom: 13,
   minZoom: 2,
   maxZoom: 18,
@@ -11,13 +13,11 @@ const kd = useKDraw({
   contextmenu: true,
 })
 
-tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-}).addTo(kd)
+addOsm(kd)
 
 const pins = new Marker().addTo(kd)
 pins.addMarker(createMarkerItem({
-  xy: [37.61, 55.75],
+  xy: MAP_CENTER,
   shape: 'circle',
   radius: 7,
   color: '#1d4ed8',
@@ -44,7 +44,7 @@ polyline(
   ],
   {
     color: '#e11',
-    weight: 3,
+    weight: 3
   },
 )
   .bindPopup('Polyline')
@@ -60,7 +60,7 @@ polygon(
   {
     color: '#06c',
     fillColor: '#06c',
-    fillOpacity: 0.2,
+    fillOpacity: 0.2
   },
 )
   .bindPopup('Polygon')
@@ -73,7 +73,7 @@ rectangle(
   ],
   {
     color: '#0a7',
-    fillOpacity: 0.15,
+    fillOpacity: 0.15
   },
 )
   .bindPopup('Rectangle')
@@ -91,5 +91,12 @@ circle([37.622, 55.746], {
 </script>
 
 <template>
-  <KDraw :kd="kd" class="kdraw-container" />
+  <DemoShell
+    title="Карта"
+    text="Базовая сцена: OSM, Marker, path-слои, popup и tooltip"
+  >
+    <KDraw :kd="kd" />
+  </DemoShell>
 </template>
+
+<style scoped></style>
