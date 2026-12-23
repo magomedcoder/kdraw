@@ -59,6 +59,7 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     const container = this._map.getContainer()
     DomEvent.on(container, 'mouseleave', this._hide, this)
     DomEvent.on(document, 'keydown', this._onKeyDown, this)
+    DomEvent.on(document, 'pointerdown', this._onDocumentPointerDown, this)
     if (Browser.touch) {
       DomEvent.on(document, this._touchstart, this._hide, this)
     }
@@ -73,6 +74,7 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     const container = this._map.getContainer()
     DomEvent.off(container, 'mouseleave', this._hide, this)
     DomEvent.off(document, 'keydown', this._onKeyDown, this)
+    DomEvent.off(document, 'pointerdown', this._onDocumentPointerDown, this)
     if (Browser.touch) {
       DomEvent.off(document, this._touchstart, this._hide, this)
     }
@@ -259,6 +261,28 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     if ((e as KeyboardEvent).key === 'Escape') {
       this._hide()
     }
+  }
+
+  private _onDocumentPointerDown(e: unknown) {
+    if (!this._visible) {
+      return
+    }
+
+    const event = e as PointerEvent
+    const target = event.target
+    const container = this._map.getContainer()
+    if (target instanceof Node && container.contains(target)) {
+      try {
+        const point = this._map.mouseEventToContainerPoint(event)
+        if (getCanvasUi(this._map).menuContains(point.x, point.y)) {
+          return
+        }
+      } catch {
+        
+      }
+    }
+
+    this._hide()
   }
 
   private _bindUi() {

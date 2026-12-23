@@ -12,46 +12,94 @@ export type ConnectPathScale = {
   originY: number
 }
 
-export function sortedConnectHandleKeys (handles: Record<string, unknown> | unknown[] | null | undefined): string[] {
+export type ConnectHandleRole = 'bend' | 'mid' | 'end'
+
+export type ConnectHandleRef = {
+  role: ConnectHandleRole
+  segment: number
+}
+
+export function connectHandleKey (role: ConnectHandleRole, segment: number): string {
+  return `${role}:${segment}`
+}
+
+export function parseConnectHandleKey (key: string): ConnectHandleRef | null {
+  const match = /^(bend|mid|end):(\d+)$/.exec(String(key))
+  if (!match) {
+    return null
+  }
+
+  const segment = Number(match[2])
+  if (!Number.isFinite(segment) || segment < 1) {
+    return null
+  }
+
+  return { role: match[1] as ConnectHandleRole, segment }
+}
+
+export function sortedConnectHandleKeys (handles: Record<string, unknown> | null | undefined): string[] {
   if (!handles) {
     return []
   }
-  return Object.keys(handles).filter(k => Number.isFinite(Number(k))).sort((a, b) => Number(a) - Number(b))
+
+  return Object.keys(handles)
+    .filter(key => parseConnectHandleKey(key) != null)
+    .sort((a, b) => {
+      const left = parseConnectHandleKey(a)!
+      const right = parseConnectHandleKey(b)!
+      if (left.segment !== right.segment) {
+        return left.segment - right.segment
+      }
+
+      const order = {
+        bend: 0,
+        mid: 1,
+        end: 2
+      }
+      return order[left.role] - order[right.role]
+    })
 }
 
 export function buildConnectPathFromHandles (
-  handles: Record<string, HandleLike> | HandleLike[] | null | undefined,
-  activeIndex: string,
+  handles: Record<string, HandleLike> | null | undefined,
+  activeKey: string,
   side: string | number,
   scale: ConnectPathScale,
 ): string {
-  const map = handles as Record<string, HandleLike> | null | undefined
-  if (!map?.[activeIndex]) {
+  const active = parseConnectHandleKey(activeKey)
+  if (!handles?.[activeKey] || !active) {
     return ''
   }
 
   const { scaleX, scaleY, originX, originY } = scale
-  const tempI = Number(activeIndex) > 100 ? Number(activeIndex) - 100 : -10
   const sideN = Number(side)
-
   const parts: string[] = []
   const pointOf = (key: string) => {
-    const c = map[key].getXY()
+    const c = handles[key].getXY()
     return `${Math.round((c.x - originY) / scaleY)},${Math.round((c.y - originX) / scaleX)}`
   }
 
-  for (const key of sortedConnectHandleKeys(map)) {
-    const n = Number(key)
-    if (sideN === 1 && n === tempI) {
-      parts.push(pointOf(activeIndex))
+  const bends = sortedConnectHandleKeys(handles)
+    .map(key => ({ key, ref: parseConnectHandleKey(key)! }))
+    .filter(item => item.ref.role === 'bend')
+
+  if (active.role === 'end') {
+    for (const bend of bends) {
+      parts.push(pointOf(bend.key))
+    }
+    parts.push(pointOf(activeKey))
+    return parts.join('|')
+  }
+
+  for (const bend of bends) {
+    if (active.role === 'mid' && active.segment === bend.ref.segment && sideN === 1) {
+      parts.push(pointOf(activeKey))
     }
 
-    if (n < 100 || (n > 200 && Number(activeIndex) > 200)) {
-      parts.push(pointOf(key))
-    }
+    parts.push(pointOf(bend.key))
 
-    if (sideN === 2 && n === tempI) {
-      parts.push(pointOf(activeIndex))
+    if (active.role === 'mid' && active.segment === bend.ref.segment && sideN === 2) {
+      parts.push(pointOf(activeKey))
     }
   }
 

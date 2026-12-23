@@ -226,6 +226,11 @@ export class CanvasUiLayer implements CompositorUiPass {
     this.scheduleRedraw()
   }
 
+  menuContains (x: number, y: number): boolean {
+    const menu = this._menu
+    return Boolean(menu && inBox(menu._box, x, y))
+  }
+
   onMenuSelect (fn: ((id: number) => void) | null): void {
     this._onMenuSelect = fn
   }
