@@ -1472,13 +1472,17 @@ export class Viewport extends Evented {
   }
 
   remove() {
+    if (this._containerId == null) {
+      return this
+    }
+
     this._initEvents(true)
     if (this.options.maxBounds) {
       this.off('moveend', this._panInsideMaxBounds)
     }
 
-    const containerId = getKdrawId(this._container) ?? Util.stamp(this._container)
-    if (this._containerId !== containerId) {
+    const containerId = getKdrawId(this._container)
+    if (containerId != null && this._containerId !== containerId) {
       throw new Error('Контейнер карты уже используется другим экземпляром')
     }
 

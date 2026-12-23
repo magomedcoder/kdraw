@@ -136,6 +136,10 @@ export class PathDrag extends Handler {
     this._startPoint = newPoint
 
     this._path.eachXY(this.updateXY, this)
+    const pathWithBounds = this._path as InstanceType<typeof Path> & { _bounds?: XYBounds }
+    if (pathWithBounds._bounds) {
+      this.resetBounds()
+    }
     path!.redraw()
 
     e.xy = xy

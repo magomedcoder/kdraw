@@ -47,6 +47,7 @@ export class LabelText extends Canvas {
   declare _labelCollision: Record<string, boolean>
   declare _containerText: HTMLCanvasElement
   declare _ctxLabel: CanvasRenderingContext2D
+  declare _labelQueued?: boolean
 
   constructor(options?: LabelTextOptions) {
     super({ collisionFlg: true, ...options })
@@ -67,6 +68,23 @@ export class LabelText extends Canvas {
 
   _partialComposite(): boolean {
     return false
+  }
+
+  override _clear() {
+    super._clear()
+    if (!this._containerText || !this._ctxLabel) {
+      return
+    }
+    this._ctxLabel.save()
+    this._ctxLabel.setTransform(1, 0, 0, 1, 0, 0)
+    this._ctxLabel.clearRect(0, 0, this._containerText.width, this._containerText.height)
+    this._ctxLabel.restore()
+  }
+
+  override _redraw() {
+    // Подписи выходят за pxBounds слоя, dirty-rect оставляет старый текст
+    this._redrawBounds = null
+    super._redraw()
   }
 
   _worldBuffers(): HTMLCanvasElement[] {
@@ -99,9 +117,20 @@ export class LabelText extends Canvas {
   override _updateStyle(layer: CanvasPathLayer) {
     super._updateStyle(layer)
     // Смена text / textLines иначе оставляет старую подпись в буфере
-    if (this._map) {
-      this._update()
+    this._queueLabelUpdate()
+  }
+
+  _queueLabelUpdate() {
+    if (!this._map || this._labelQueued) {
+      return
     }
+    this._labelQueued = true
+    queueMicrotask(() => {
+      this._labelQueued = false
+      if (this._map) {
+        this._update()
+      }
+    })
   }
 
   _updatePoly(layer: LabelTextPathLayer, closed: boolean) {
@@ -146,6 +175,11 @@ export class LabelText extends Canvas {
           }
         }
         return new Point((minX + maxX) / 2, minY + 16)
+      }
+      if (layer._pxBounds?.min && layer._pxBounds?.max) {
+        const min = layer._pxBounds.min
+        const max = layer._pxBounds.max
+        return new Point((min.x + max.x) / 2, (min.y + max.y) / 2)
       }
       p = this._getCenter(parts[0])
     }
@@ -211,24 +245,31 @@ export class LabelText extends Canvas {
     const defaultAlign = layer.options.textAlign
     const defaultFont = layer.options.textFont
     const defaultBaseline = layer.options.textBaseline
+    const clipped = this._clipLabel(ctx, layer)
 
     const lines = layer.options.textLines?.map(lineText).filter((line) => line.text) || []
     if (lines.length) {
-      const lineH = layer.options.textLineHeight || Math.round((defaultSize || 12) * 1.25)
-      const totalH = lineH * lines.length
+      const lineH = layer.options.textLineHeight || ((defaultSize || 12) * 1.25)
+      let totalH = 0
+      for (const line of lines) {
+        const size = line.size ?? defaultSize ?? 12
+        totalH += layer.options.textLineHeight || (size * 1.25)
+      }
       const topMode = layer.options.textAnchor === 'top'
       let y = topMode
         ? originY
-        : originY - totalH / 2 + lineH / 2
+        : originY - totalH / 2
       for (const line of lines) {
-        this._drawPlain(ctx, line.text, originX, y, {
-          size: line.size ?? defaultSize,
+        const size = line.size ?? defaultSize ?? 12
+        const h = layer.options.textLineHeight || (size * 1.25)
+        this._drawPlain(ctx, line.text, originX, y + h / 2, {
+          size,
           color: line.color || defaultColor,
           align: defaultAlign || 'center',
           font: defaultFont || 'sans-serif',
           baseline: 'middle',
         })
-        y += lineH
+        y += h
       }
     } else if (layer.options.text !== undefined) {
       this._drawPlain(ctx, layer.options.text, originX, originY, {
@@ -249,6 +290,28 @@ export class LabelText extends Canvas {
         font: defaultFont,
       })
     }
+
+    if (clipped) {
+      ctx.restore()
+    }
+  }
+
+  _clipLabel (ctx: CanvasRenderingContext2D, layer: LabelTextPathLayer): boolean {
+    if (!layer.options.textClip || !layer._pxBounds?.min || !layer._pxBounds?.max) {
+      return false
+    }
+    const insets = layer.options.textClipInsets || {}
+    const minX = layer._pxBounds.min.x + (Number(insets.left) || 0)
+    const minY = layer._pxBounds.min.y + (Number(insets.top) || 0)
+    const maxX = layer._pxBounds.max.x - (Number(insets.right) || 0)
+    const maxY = layer._pxBounds.max.y - (Number(insets.bottom) || 0)
+    const w = Math.max(0, maxX - minX)
+    const h = Math.max(0, maxY - minY)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(minX, minY, w, h)
+    ctx.clip()
+    return true
   }
 
   _drawItem (

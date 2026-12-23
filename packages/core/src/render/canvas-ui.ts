@@ -1,6 +1,7 @@
 import type { Point } from '../kernel/math/point'
 import type { SceneViewport } from '../scene/object'
 import { getWorldCompositor, type CompositorUiPass, type WorldCompositor } from './compositor'
+import { CANVAS_MENU_MIN_WIDTH, canvasMenuWidth, ellipsisMenuText } from './canvas-ui-menu'
 
 export type CanvasUiDirection = 'right' | 'left' | 'top' | 'bottom' | 'center' | 'auto'
 
@@ -89,8 +90,12 @@ const MENU_ITEM_H = 30
 const MENU_SEP_H = 9
 const MENU_PAD_Y = 4
 const MENU_ICON = 16
+const MENU_ICON_GAP = 8
 const MENU_PAD_X = 8
+const MENU_FONT = '13px system-ui, sans-serif'
 const _menuIconCache = new Map<string, HTMLImageElement>()
+
+export { canvasMenuWidth }
 
 /**
  * События, которые UI поглощает над меню / кнопкой закрытия popup
@@ -350,11 +355,17 @@ export class CanvasUiLayer implements CompositorUiPass {
 
   private _drawMenu (ctx: CanvasRenderingContext2D, menu: CanvasUiMenu): void {
     const mapSize = this._map.getSize()
-    const width = Math.max(120, menu.width ?? 180)
     let contentH = MENU_PAD_Y * 2
     for (const item of menu.items) {
       contentH += item.separator ? MENU_SEP_H : MENU_ITEM_H
     }
+
+    ctx.save()
+    ctx.font = MENU_FONT
+    const width = canvasMenuWidth(menu.items, (text) => ctx.measureText(text).width, {
+      minWidth: menu.width,
+      maxWidth: Math.max(CANVAS_MENU_MIN_WIDTH, mapSize.x - 2),
+    })
 
     let x = menu.x
     let y = menu.y
@@ -369,7 +380,6 @@ export class CanvasUiLayer implements CompositorUiPass {
 
     menu._box = { x, y, w: width, h: contentH }
 
-    ctx.save()
     ctx.fillStyle = '#ffffff'
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)'
     ctx.lineWidth = 1
@@ -381,7 +391,7 @@ export class CanvasUiLayer implements CompositorUiPass {
     ctx.shadowColor = 'transparent'
     ctx.stroke()
 
-    ctx.font = '13px system-ui, sans-serif'
+    ctx.font = MENU_FONT
     ctx.textBaseline = 'middle'
     let cy = y + MENU_PAD_Y
     for (const item of menu.items) {
@@ -411,12 +421,17 @@ export class CanvasUiLayer implements CompositorUiPass {
           ctx.drawImage(img, tx, cy + (MENU_ITEM_H - MENU_ICON) / 2, MENU_ICON, MENU_ICON)
           ctx.globalAlpha = 1
         }
-        tx += MENU_ICON + 8
+        tx += MENU_ICON + MENU_ICON_GAP
       }
 
       ctx.fillStyle = item.danger ? '#d33' : '#222'
       ctx.globalAlpha = item.disabled ? 0.5 : 1
-      ctx.fillText(item.text || '', tx, cy + MENU_ITEM_H / 2)
+      const textMax = Math.max(0, x + width - MENU_PAD_X - tx)
+      ctx.fillText(
+        ellipsisMenuText(item.text || '', textMax, (value) => ctx.measureText(value).width),
+        tx,
+        cy + MENU_ITEM_H / 2,
+      )
       ctx.globalAlpha = 1
       cy += MENU_ITEM_H
     }

@@ -1,6 +1,6 @@
 export { Renderer } from './renderer'
 export { Canvas, canvas } from './canvas'
-export { CanvasUiLayer, getCanvasUi } from './canvas-ui'
+export { CanvasUiLayer, canvasMenuWidth, getCanvasUi } from './canvas-ui'
 export type { CanvasUiTip, CanvasUiBox, CanvasUiDirection, CanvasUiMenu, CanvasUiMenuItem } from './canvas-ui'
 export { LAYER_ORDER, STANDARD_PANE_ORDER, APP_PANE_ORDER, isStandardPane, paneToLayerOrder, comparePaintOrder } from './layer-order'
 export type { LayerOrderName, PaintOrderKey } from './layer-order'

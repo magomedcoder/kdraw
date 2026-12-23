@@ -34,6 +34,13 @@ export interface KdrawPathLabelOptions {
   textOffsetY?: number
   textAnchor?: 'center' | 'top'
   textLineHeight?: number
+  textClip?: boolean
+  textClipInsets?: {
+    left?: number
+    right?: number
+    top?: number
+    bottom?: number
+  }
   textLines?: Array<string | KdrawPathLabelLine>
   textItems?: KdrawPathLabelItem[]
 }

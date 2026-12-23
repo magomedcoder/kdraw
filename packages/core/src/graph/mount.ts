@@ -8,22 +8,29 @@ import { DomEvent } from '../kernel/dom/index'
 import type { KdrawEvent } from '../kernel/events'
 import { layoutToSceneXY, sceneToLayoutXY, type GraphPoint } from './coords'
 import { edgeLayoutPath } from './path'
-import { graphKindDash, graphNodeLabelLines, graphPortDisplayName } from './node-label'
+import { GRAPH_DESIGN_ZOOM, graphPaintKey, paintGraphNode } from './node-label'
 import type { GraphEdgeInput, GraphEdgeStyle, GraphMountHandlers, GraphMountHost, GraphNodeInput, GraphPortAnchor, GraphSceneInput, } from './types'
 export type { GraphMountHost, GraphNodeInput, GraphEdgeInput, GraphEdgeStyle, GraphSceneInput, GraphMountHandlers, GraphNodeVisual, GraphPortVisual, GraphPortAnchor, } from './types'
-export { wrapGraphLabel, graphNodeLabelLines, truncatePortName } from './node-label'
+export { wrapGraphLabel, graphNodeLabelLines, truncatePortName, measureGraphLabel, fitGraphLabel } from './node-label'
+export { paintGraphNode, graphZoomMetrics, graphScreenScale, GRAPH_DESIGN_ZOOM } from './node-paint'
 
 export type GraphMountedNode = {
   id: string
   node: GraphNodeInput
   body: ReturnType<typeof rectangle>
   ports: ReturnType<typeof circleMarker>[]
+  paintKey?: string
 }
 
 export type GraphMountResult = {
   nodes: Map<string, GraphMountedNode>
   edges: Map<string, ReturnType<typeof polyline>>
+  zoom: number
   dispose: () => void
+}
+
+export type GraphMountOptions = {
+  zoom?: number
 }
 
 const DEFAULT_EDGE_STYLE: GraphEdgeStyle = {
@@ -134,66 +141,103 @@ function defaultAnchors (node: GraphNodeInput): GraphPortAnchor[] {
   return out
 }
 
-function bodyStyle (node: GraphNodeInput, textSize?: number) {
-  const v = node.visual
-  const isSite = v.kind === 'site'
-  const accent = v.isRoot ? '#0284c7' : v.highlighted ? '#64748b' : (v.stroke || '#3f3f46')
-  const size = textSize ?? (isSite ? 11 : 12)
-  const fill = v.isRoot
-    ? (v.fill === '#09090b' || v.fill === '#18181b' ? '#0c283a' : '#f0f9ff')
-    : (v.fill || (isSite ? '#f4f4f5' : '#ffffff'))
-  return {
-    stroke: true,
-    color: accent,
-    weight: v.isRoot || v.highlighted ? 2.5 : isSite ? 2 : 1.5,
-    opacity: 1,
-    fill: true,
-    fillColor: fill,
-    fillOpacity: isSite ? 0.72 : 0.96,
-    dashArray: isSite ? '6 4' : graphKindDash(v.kind),
-    interactive: true,
-    draggable: node.draggable !== false,
-    bubblingMouseEvents: false,
-    textLines: graphNodeLabelLines(node, size),
-    textColor: v.textColor || '#18181b',
-    textSize: size,
-    textAlign: 'center' as const,
-    textFont: 'sans-serif',
-    textAnchor: isSite ? 'top' as const : 'center' as const,
-    textLineHeight: Math.round(size * 1.25),
+function sameStyleValue (a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => sameStyleValue(item, b[i]))
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const left = a as Record<string, unknown>
+    const right = b as Record<string, unknown>
+    const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+    for (const key of keys) {
+      if (!sameStyleValue(left[key], right[key])) {
+        return false
+      }
+    }
+    return true
+  }
+  return false
+}
+
+function applyLayerStyle (
+  layer: { options: Record<string, unknown>, setStyle: (style: Record<string, unknown>) => unknown },
+  next: Record<string, unknown>,
+) {
+  const patch: Record<string, unknown> = {}
+  let changed = false
+  for (const key of Object.keys(next)) {
+    if (!sameStyleValue(layer.options[key], next[key])) {
+      patch[key] = next[key]
+      changed = true
+    }
+  }
+  if (changed) {
+    layer.setStyle(patch)
   }
 }
 
-function portStyle (node: GraphNodeInput, root: boolean, anchor?: GraphPortAnchor, textSize?: number) {
-  const v = node.visual
-  const radius = root ? 5 : 4
-  const name = anchor ? graphPortDisplayName(node, anchor) : ''
-  const inward = anchor?.side === 'out' ? -1 : 1
-  return {
-    radius,
-    stroke: true,
-    color: root ? '#0284c7' : (v.portStroke || v.stroke || '#27272a'),
-    weight: 1.25,
-    opacity: 1,
-    fill: true,
-    fillColor: root ? '#38bdf8' : (v.portFill || '#ffffff'),
-    fillOpacity: 1,
-    interactive: true,
-    bubblingMouseEvents: false,
-    text: name || undefined,
-    textColor: v.mutedColor || v.textColor || '#52525b',
-    textSize: textSize ?? 10,
-    textAlign: (anchor?.side === 'out' ? 'right' : 'left') as CanvasTextAlign,
-    textFont: 'sans-serif',
-    textBaseline: 'middle' as CanvasTextBaseline,
-    textOffsetX: name ? inward * (radius + 4) : 0,
-    textOffsetY: 0,
+function paintMountedNode (entry: GraphMountedNode, zoom: number, chrome: boolean) {
+  const key = graphPaintKey(entry.node, zoom)
+  if (!chrome && entry.paintKey === key) {
+    return
   }
+  const painted = paintGraphNode(entry.node, zoom)
+  if (chrome) {
+    applyLayerStyle(entry.body as never, painted.body)
+  } else {
+    applyLayerStyle(entry.body as never, {
+      textLines: painted.body.textLines,
+      textColor: painted.body.textColor,
+      textSize: painted.body.textSize,
+      textAlign: painted.body.textAlign,
+      textFont: painted.body.textFont,
+      textAnchor: painted.body.textAnchor,
+      textLineHeight: painted.body.textLineHeight,
+      textOffsetX: painted.body.textOffsetX,
+      textOffsetY: painted.body.textOffsetY,
+      textClip: painted.body.textClip,
+      textClipInsets: painted.body.textClipInsets,
+    })
+  }
+  for (let i = 0; i < entry.ports.length; i++) {
+    const style = painted.ports[i]
+    if (!style) {
+      continue
+    }
+    if (chrome) {
+      applyLayerStyle(entry.ports[i] as never, style)
+    } else {
+      applyLayerStyle(entry.ports[i] as never, {
+        radius: style.radius,
+        weight: style.weight,
+        text: style.text,
+        textSize: style.textSize,
+        textOffsetX: style.textOffsetX,
+        textColor: style.textColor,
+      })
+    }
+  }
+  entry.paintKey = key
 }
 
 function layoutFromBody (body: ReturnType<typeof rectangle>): GraphPoint {
-  const nw = body.getBounds().getNorthWest()
-  return sceneToLayoutXY({ x: Number(nw.x), y: Number(nw.y) })
+  let minX = Infinity
+  let maxY = -Infinity
+  body.eachXY((xy) => {
+    minX = Math.min(minX, Number(xy.x))
+    maxY = Math.max(maxY, Number(xy.y))
+  })
+  if (!Number.isFinite(minX) || !Number.isFinite(maxY)) {
+    const nw = body.getBounds().getNorthWest()
+    return sceneToLayoutXY({ x: Number(nw.x), y: Number(nw.y) })
+  }
+  return sceneToLayoutXY({
+    x: minX,
+    y: maxY
+  })
 }
 
 function placePorts (node: GraphNodeInput, ports: ReturnType<typeof circleMarker>[]) {
@@ -240,31 +284,44 @@ export function setNodeLayoutPosition (entry: GraphMountedNode | null | undefine
 
 /**
  * Масштаб подписей и портов под текущий zoom
- * @param entry 
- * @param metrics 
- * @returns 
  */
 export function applyGraphNodeMetrics (
   entry: GraphMountedNode | null | undefined,
-  metrics: { textSize: number, portRadius: number, portTextSize?: number },
+  metrics: { textSize?: number, portRadius?: number, portTextSize?: number, zoom?: number },
 ) {
   if (!entry) {
     return
   }
-  const node = entry.node
-  const isSite = node.visual.kind === 'site'
-  const textSize = isSite ? Math.max(8, metrics.textSize - 1) : metrics.textSize
-  entry.body.setStyle(bodyStyle(node, textSize))
-  const root = Boolean(node.visual.isRoot)
-  const anchors = defaultAnchors(node)
-  const radius = root ? Math.min(metrics.portRadius + 1, 8) : metrics.portRadius
-  const portText = metrics.portTextSize ?? Math.max(8, metrics.textSize - 2)
-  for (let i = 0; i < entry.ports.length; i++) {
-    const port = entry.ports[i]
-    port.setStyle({
-      ...portStyle(node, root, anchors[i], portText),
-      radius,
-    })
+  const zoom = metrics.zoom ?? GRAPH_DESIGN_ZOOM
+  paintMountedNode(entry, zoom, false)
+}
+
+/**
+ * Обновить текст и порты всех узлов под zoom без пересборки сцены
+ * @param mount 
+ * @param zoom 
+ * @returns 
+ */
+export function applyGraphZoom (mount: GraphMountResult | null | undefined, zoom: number) {
+  if (!mount) {
+    return
+  }
+  const next = Number.isFinite(zoom) ? zoom : GRAPH_DESIGN_ZOOM
+  if (mount.zoom === next) {
+    let stale = false
+    for (const entry of mount.nodes.values()) {
+      if (entry.paintKey !== graphPaintKey(entry.node, next)) {
+        stale = true
+        break
+      }
+    }
+    if (!stale) {
+      return
+    }
+  }
+  mount.zoom = next
+  for (const entry of mount.nodes.values()) {
+    paintMountedNode(entry, next, false)
   }
 }
 
@@ -297,54 +354,62 @@ export function updateGraphScene (host: GraphMountHost | null | undefined, mount
     const entry = mount.nodes.get(n.id)!
     entry.node = { ...n }
     entry.body.setBounds(nodeSceneBounds(n))
-    entry.body.setStyle(bodyStyle(n))
     placePorts(n, entry.ports)
-    const root = Boolean(n.visual.isRoot)
-    const anchors = defaultAnchors(n)
-    for (let i = 0; i < entry.ports.length; i++) {
-      entry.ports[i].setStyle(portStyle(n, root, anchors[i]))
-    }
+    paintMountedNode(entry, mount.zoom, true)
   }
   mount.edges = remountGraphEdges(host, mount.edges, scene)
   return true
 }
 
-export function mountGraphScene (host: GraphMountHost | null | undefined, scene: GraphSceneInput, handlers: GraphMountHandlers = {}): GraphMountResult {
+export function mountGraphScene (
+  host: GraphMountHost | null | undefined,
+  scene: GraphSceneInput,
+  handlers: GraphMountHandlers = {},
+  options: GraphMountOptions = {},
+): GraphMountResult {
   hostClear(host)
 
+  const zoom = Number.isFinite(options.zoom) ? Number(options.zoom) : GRAPH_DESIGN_ZOOM
   const nodes = new Map<string, GraphMountedNode>()
   const sorted = [...scene.nodes].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
 
   let edges = remountGraphEdges(host, new Map(), scene)
 
   for (const node of sorted) {
-    const v = node.visual
-    const body = rectangle(nodeSceneBounds(node), bodyStyle(node))
+    const painted = paintGraphNode(node, zoom)
+    const body = rectangle(nodeSceneBounds(node), painted.body)
     const ports: ReturnType<typeof circleMarker>[] = []
     const anchors = defaultAnchors(node)
 
-    for (const a of anchors) {
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i]
       const s = layoutToSceneXY(node.x + a.x, node.y + a.y)
       const portXY = toXY(s.x, s.y)
       if (!portXY) continue
-      const marker = circleMarker(portXY, portStyle(node, Boolean(v.isRoot), a))
+      const marker = circleMarker(portXY, painted.ports[i] || painted.ports[0])
       const portKey = a.key
-      marker.on('click', (e: unknown) => {
-        DomEvent.stopPropagation(e as Event)
-        handlers.onPortClick?.(node.id, portKey)
-      })
+      if (handlers.onPortClick) {
+        marker.on('click', (e: unknown) => {
+          DomEvent.stopPropagation(e as Event)
+          handlers.onPortClick?.(node.id, portKey)
+        })
+      }
       marker.on('mousedown', (e: unknown) => DomEvent.stopPropagation(e as Event))
       ports.push(marker)
     }
 
-    body.on('click', (e: unknown) => {
-      DomEvent.stopPropagation(e as Event)
-      handlers.onNodeClick?.(node.id)
-    })
-    body.on('dblclick', (e: unknown) => {
-      DomEvent.stopPropagation(e as Event)
-      handlers.onNodeDblClick?.(node.id)
-    })
+    if (handlers.onNodeClick) {
+      body.on('click', (e: unknown) => {
+        DomEvent.stopPropagation(e as Event)
+        handlers.onNodeClick?.(node.id)
+      })
+    }
+    if (handlers.onNodeDblClick) {
+      body.on('dblclick', (e: unknown) => {
+        DomEvent.stopPropagation(e as Event)
+        handlers.onNodeDblClick?.(node.id)
+      })
+    }
     body.on('contextmenu', (e: KdrawEvent & { originalEvent?: MouseEvent }) => {
       DomEvent.stopPropagation(e)
       DomEvent.preventDefault(e?.originalEvent || e)
@@ -370,7 +435,8 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
     const entry: GraphMountedNode = {
       id: node.id,
       node: { ...node },
-      body, ports
+      body, ports,
+      paintKey: graphPaintKey(node, zoom),
     }
     nodes.set(node.id, entry)
 
@@ -409,6 +475,7 @@ export function mountGraphScene (host: GraphMountHost | null | undefined, scene:
   const result: GraphMountResult = {
     nodes,
     edges,
+    zoom,
     dispose: () => {
       for (const line of result.edges.values()) {
         hostRemove(host, line)

@@ -324,6 +324,7 @@ export class Canvas extends Renderer {
   }
 
   _updatePath(layer: CanvasPathLayer) {
+    this._extendRedrawBounds(layer)
     layer._project?.()
     layer._update?.()
     this._requestRedraw(layer)
@@ -455,7 +456,10 @@ export class Canvas extends Renderer {
     const p = layer._point!
     const ctx = this._ctx
     const r = Math.max(Math.round(layer._radius || 0), 1)
-    const s = (Math.max(Math.round(layer._radiusY || 0), 1) || r) / r
+    const radiusY = layer._radiusY
+    const s = radiusY != null && Number.isFinite(radiusY)
+      ? Math.max(Math.round(radiusY), 1) / r
+      : 1
 
     if (s !== 1) {
       ctx.save()

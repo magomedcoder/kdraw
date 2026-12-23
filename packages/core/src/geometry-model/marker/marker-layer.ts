@@ -542,6 +542,12 @@ export class Marker extends SceneObject {
   }
 
   private _drawMarker(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const opacity = marker.options.opacity ?? 1
+    const fillOpacity = marker.options.fillOpacity ?? 1
+    if (opacity <= 0 && fillOpacity <= 0) {
+      return
+    }
+
     const icon = iconOptionsOf(marker)
     const iconUrl = icon?.iconUrl
     const shape = marker.options.shape
@@ -742,10 +748,19 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
     if (zoomFn && this._map) {
       return zoomFn(this._requireViewport().getZoom())
     }
+    const icon = iconOptionsOf(marker)
+    if (icon?.iconSize) {
+      return [icon.iconSize[0], icon.iconSize[1]]
+    }
     return hitSizeOf(marker)
   }
 
   private _drawImage(marker: MarkerItem, pointPos: MarkerPoint): void {
+    const opacity = marker.options.opacity ?? 1
+    if (opacity <= 0) {
+      return
+    }
+
     const icon = iconOptionsOf(marker)
     const iconAnchor = icon?.iconAnchor
     const newSize = this._resolveIconSize(marker)
@@ -755,8 +770,11 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
     const tempY = pointPos.y - anchor[1]
 
     try {
-      if (marker.canvas_img && marker.canvas_img.complete && marker.canvas_img.naturalWidth > 0) {
+      if (marker.canvas_img && marker.canvas_img.complete && newSize[0] > 0 && newSize[1] > 0) {
+        this._context.save()
+        this._context.globalAlpha = opacity
         this._context.drawImage(marker.canvas_img, tempX, tempY, newSize[0], newSize[1])
+        this._context.restore()
       }
     } catch (e) {
       console.warn(e)
@@ -766,6 +784,9 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
   private _drawLabel(marker: MarkerItem, pointPos: MarkerPoint): void {
     const label = marker.options.label
     if (!label) {
+      return
+    }
+    if ((marker.options.opacity ?? 1) <= 0) {
       return
     }
 
