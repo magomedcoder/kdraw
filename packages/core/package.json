@@ -22,6 +22,7 @@
     "test": "node --experimental-strip-types --test 'tests/**/*.test.ts'"
   },
   "sideEffects": [
+    "./dist/index.js",
     "./dist/tools/**",
     "./dist/surfaces/**",
     "./dist/map/**",

@@ -2,11 +2,10 @@
  * Публичная точка входа kdraw
  *
  *   import { createKDraw, createMarkerItem, geoJSON, toXY, polyline } from '@kdraw/core'
- *
- * Context menu и path-drag подключаются побочным эффектом через export * from './tools'
  */
 
 import './map/index'
+import './tools'
 
 export * from './kernel/index'
 export * from './surfaces/geo/index'
