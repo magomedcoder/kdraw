@@ -98,6 +98,7 @@ export function createMarkerItem(opts: CreateMarkerItemOptions): MarkerItem {
       hitSize: opts.hitSize,
       hitOffset: opts.hitOffset,
       interactive: opts.interactive,
+      zIndex: opts.zIndex,
     },
     canvas_img: undefined as unknown as HTMLImageElement,
     _ui_tile_id: opts.id ?? nextMarkerItemId(),

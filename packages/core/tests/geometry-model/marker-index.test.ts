@@ -30,4 +30,12 @@ describe('Marker spatial index contract', () => {
     assert.match(markerSrc, /\.all\(/)
     assert.match(markerSrc, /\.clear\(/)
   })
+
+  it('после загрузки иконки перерисовывает слой по текущему виду', () => {
+    assert.match(markerSrc, /img\.onload = \(\) => \{/)
+    assert.match(markerSrc, /entry\[1\] = true/)
+    assert.match(markerSrc, /entry\[2\] = \[\]/)
+    assert.match(markerSrc, /this\.redraw\(\)/)
+    assert.doesNotMatch(markerSrc, /forEach\(\(\[m, p\]\) => this\._drawImage\(m, p\)\)/)
+  })
 })

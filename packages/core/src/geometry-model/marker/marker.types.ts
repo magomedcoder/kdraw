@@ -55,6 +55,7 @@ export interface MarkerLayerOptions extends MarkerShapeStyle {
   label?: string
   labelStyle?: MarkerLabelStyle
   draggable?: boolean
+  zIndex?: number // Больший zIndex рисуется позже и оказывается сверху
 }
 
 export interface MarkerItem {
@@ -74,6 +75,7 @@ export interface MarkerItem {
     label?: string
     labelStyle?: MarkerLabelStyle
     draggable?: boolean
+    zIndex?: number
   }
   canvas_img?: HTMLImageElement
   _ui_tile_id?: string | number

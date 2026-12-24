@@ -124,9 +124,15 @@ export class LabelText extends Canvas {
     this._labelQueued = true
     queueMicrotask(() => {
       this._labelQueued = false
-      if (this._map) {
-        this._update()
+      if (!this._map) {
+        return
       }
+      // Пока буфер на прошлом zoom, _update пересобрал бы canvas под новый zoom и нарисовал ещё не перепроецированные path.
+      // Подписи обновятся на moveend.
+      if (this._zoom !== undefined && this._zoom !== this._map.getZoom()) {
+        return
+      }
+      this._update()
     })
   }
 

@@ -45,6 +45,23 @@ function isHittable(marker: MarkerItem): boolean {
   return marker.options.interactive !== false
 }
 
+function markerZIndex(marker: MarkerItem | undefined): number {
+  const z = Number(marker?.options?.zIndex)
+  return Number.isFinite(z) ? z : 0
+}
+
+function sortByZIndex<T>(items: T[], zOf: (item: T) => number, descending: boolean): T[] {
+  return items.map((item, index) => ({ item, index, z: zOf(item) }))
+    .sort((a, b) => {
+      const dz = a.z - b.z
+      if (dz !== 0) {
+        return descending ? -dz : dz
+      }
+      return a.index - b.index
+    })
+    .map(({ item }) => item)
+}
+
 /**
  * Прямоугольник hit-test в container-координатах
  * @param marker 
@@ -196,7 +213,11 @@ export class Marker extends SceneObject {
     this._mapBox.maxX = mapBounds.getEast()
     this._mapBox.maxY = mapBounds.getNorth()
 
-    const markersInBounds = this._xyMarkers.search(this._mapBox, this._xyHits)
+    const markersInBounds = sortByZIndex(
+      this._xyMarkers.search(this._mapBox, this._xyHits),
+      (markerData) => markerZIndex(markerData.data),
+      false,
+    )
     const screenMarkers = this._screenMarkers
     let screenCount = 0
 
@@ -432,7 +453,7 @@ export class Marker extends SceneObject {
       }
     }
 
-    return out
+    return sortByZIndex(out, markerZIndex, true)
   }
 
   public eachMarkerInBounds(bounds: XYBounds | null, callback: (marker: MarkerItem) => void): void {
@@ -575,9 +596,14 @@ export class Marker extends SceneObject {
           this._imageLookup[iconUrl] = [img, false, [[marker, pointPos]]]
 
           img.onload = () => {
-            this._imageLookup[iconUrl][1] = true
-            this._imageLookup[iconUrl][2].forEach(([m, p]) => this._drawImage(m, p))
-            this._requestComposite()
+            const entry = this._imageLookup[iconUrl]
+            if (!entry) {
+              return
+            }
+            // Пока картинка грузилась, вид мог смениться: старые container-точки дают лишние иконки.
+            entry[1] = true
+            entry[2] = []
+            this.redraw()
           }
 
           img.onerror = () => {
@@ -941,7 +967,11 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
     this._hitBox.minY = y
     this._hitBox.maxX = x
     this._hitBox.maxY = y
-    return this._markers.search(this._hitBox, this._screenHits)
+    return sortByZIndex(
+      this._markers.search(this._hitBox, this._screenHits),
+      (markerData) => markerZIndex(markerData?.data),
+      true,
+    )
   }
 
   private _kdrawEventFromDom(e: MouseEvent, type: string): MarkerLayerEvent {

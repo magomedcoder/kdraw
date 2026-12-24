@@ -131,6 +131,39 @@ function makePolyline (path: GraphPoint[], style?: GraphEdgeStyle, interactive =
   })
 }
 
+function screenFromLayerEvent (
+  body: {
+    _map?: {
+        mouseEventToContainerPoint?: (event: MouseEvent) => {
+          x: number
+          y: number
+        }
+      } | null
+    },
+    event: KdrawEvent & { originalEvent?: MouseEvent }
+) {
+  const original = event?.originalEvent as MouseEvent | undefined
+  const map = body._map
+  if (original && map?.mouseEventToContainerPoint) {
+    const point = map.mouseEventToContainerPoint(original)
+    return {
+      original,
+      screen: {
+        x: point.x,
+        y: point.y
+      }
+    }
+  }
+
+  return {
+    original,
+    screen: {
+      x: 0,
+      y: 0
+    }
+  }
+}
+
 function nodeSceneBounds (node: GraphNodeInput) {
   const a = layoutToSceneXY(node.x, node.y)
   const b = layoutToSceneXY(node.x + node.width, node.y + node.height)
@@ -407,8 +440,10 @@ function mountNode (
   }
 
   body.on('click', (event: unknown) => {
-    DomEvent.stopPropagation(event as Event)
+    const layerEvent = event as KdrawEvent & { originalEvent?: MouseEvent }
+    DomEvent.stopPropagation(layerEvent)
     handlers.onNodeClick?.(node.id)
+    handlers.onNodeMenu?.(node.id, screenFromLayerEvent(body, layerEvent).screen)
   })
   body.on('dblclick', (event: unknown) => {
     DomEvent.stopPropagation(event as Event)
@@ -417,13 +452,7 @@ function mountNode (
   body.on('contextmenu', (event: KdrawEvent & { originalEvent?: MouseEvent }) => {
     DomEvent.stopPropagation(event)
     DomEvent.preventDefault(event?.originalEvent || event)
-    const original = event?.originalEvent as MouseEvent | undefined
-    const map = body._map
-    let screen = { x: 0, y: 0 }
-    if (original && map?.mouseEventToContainerPoint) {
-      const point = map.mouseEventToContainerPoint(original)
-      screen = { x: point.x, y: point.y }
-    }
+    const { original, screen } = screenFromLayerEvent(body, event)
     if (original) {
       handlers.onNodeContextMenu?.(node.id, screen, original)
     }

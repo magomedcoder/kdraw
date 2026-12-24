@@ -321,7 +321,25 @@ export class Canvas extends Renderer {
     this._requestRedraw(layer)
   }
 
+  /**
+   * Буфер path живёт в zoom последнего _update.
+   * Пока карта уже на другом zoom (анимация, pinch, кадр до moveend), перепроекция и перерисовка слоя кладут новые layer-point в старый буфер, и compositor ещё масштабирует этот буфер.
+   * Порты, линии и рамки тогда расходятся.
+   * Стиль (radius и т.п.) можно менять: итоговый _update / _reset перерисует буфер целиком.
+   * @returns 
+   */
+  _bufferZoomCurrent(): boolean {
+    const map = this._map
+    if (!map || this._zoom === undefined) {
+      return true
+    }
+    return this._zoom === map.getZoom()
+  }
+
   _updatePath(layer: CanvasPathLayer) {
+    if (!this._bufferZoomCurrent()) {
+      return
+    }
     this._extendRedrawBounds(layer)
     layer._project?.()
     layer._update?.()
@@ -330,6 +348,9 @@ export class Canvas extends Renderer {
 
   _updateStyle(layer: CanvasPathLayer) {
     this._updateDashArray(layer)
+    if (!this._bufferZoomCurrent()) {
+      return
+    }
     this._requestRedraw(layer)
   }
 
@@ -351,7 +372,7 @@ export class Canvas extends Renderer {
   }
 
   _requestRedraw(layer: CanvasPathLayer) {
-    if (!this._map) {
+    if (!this._map || !this._bufferZoomCurrent()) {
       return
     }
 
@@ -370,6 +391,11 @@ export class Canvas extends Renderer {
 
   _redraw() {
     this._redrawRequest = null
+
+    if (!this._bufferZoomCurrent()) {
+      this._redrawBounds = null
+      return
+    }
 
     if (this._redrawBounds) {
       this._redrawBounds.min!._floor()
