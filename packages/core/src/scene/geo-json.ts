@@ -25,14 +25,13 @@ export interface GeoJSON extends FeatureGroup {
   addData(geojson: GeoJsonObject): this
   resetStyle(layer?: SceneObject): this
   setStyle(style: PathOptions | ((feature: GeoJsonObject) => PathOptions)): this
-  getFeatureData(layer: SceneObject): GeoJsonObject | undefined
 }
 
 export type GeoJSONConstructor = typeof GeoJSON
 
 /**
  * Группа слоёв из GeoJSON.
- * Фабрика - geoJSON / kdraw.geoJSON
+ * Фабрика - geoJSON
  */
 export class GeoJSON extends FeatureGroup {
 	declare options: GeoJSONOptions
@@ -44,12 +43,6 @@ export class GeoJSON extends FeatureGroup {
 		if (geojson) {
 			this.addData(geojson)
 		}
-	}
-
-	getFeatureData(layer: SceneObject) {
-		return (layer as SceneObject & {
-			feature?: GeoJsonObject
-		}).feature
 	}
 
 	addData(geojson: GeoJsonObject) {
@@ -254,7 +247,7 @@ export function coordsToXYs(
 /**
  * Фабрика слоя GeoJSON.
  * Данные можно передать сразу или позже через addData.
- * Публично - kdraw.geoJSON
+ * Публично - geoJSON
  * @param geojson 
  * @param options 
  * @returns 

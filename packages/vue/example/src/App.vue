@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { demos } from './demos'
+import { demoGroups, demos } from './demos'
 
 const route = useRoute()
 </script>
@@ -18,14 +18,20 @@ const route = useRoute()
       >
         github.com/magomedcoder/kdraw
       </a>
-      <RouterLink
-        v-for="item in demos"
-        :key="item.path"
-        :to="item.path"
-        :class="{ active: route.path === item.path }"
+      <template
+        v-for="group in demoGroups"
+        :key="group"
       >
-        {{ item.title }}
-      </RouterLink>
+        <p class="nav-group">{{ group }}</p>
+        <RouterLink
+          v-for="item in demos.filter((demo) => demo.group === group)"
+          :key="item.path"
+          :to="item.path"
+          :class="{ active: route.path === item.path }"
+        >
+          {{ item.title }}
+        </RouterLink>
+      </template>
     </nav>
     <main class="main">
       <RouterView />

@@ -164,12 +164,6 @@ export class Marker extends SceneObject {
     this._endDrag(e)
   }
 
-  public setOptions(options: MarkerLayerOptions): this {
-    Util.setOptions(this, options as Util.AnyObject)
-    this.redraw()
-    return this
-  }
-
   public redraw(clear: boolean = true): void {
     const map = this._map
     if (map && this._canvas) {
@@ -306,10 +300,6 @@ export class Marker extends SceneObject {
     window.addEventListener('pointerup', this._onDomPointerUp, true)
     e?.preventDefault()
     e?.stopPropagation()
-  }
-
-  public addLayers(layers: MarkerItem[]): void {
-    this.addMarkers(layers as MarkerItem[])
   }
 
   public removeLayer(layer: MarkerItem): void {
@@ -1019,8 +1009,11 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
 
     const ret = this._hitMarkersAt(x, y)
 
+    if (this._painter) {
+      peekWorldCompositor(this._map)?.setCursor(this._painter.id, ret.length > 0)
+    }
+
     if (ret.length > 0) {
-      this._requireViewport().getContainer().style.cursor = 'pointer'
       const tip = readTipContent(ret[0].data)
       if (tip) {
         this._openToolTip = ret[0].data
@@ -1031,7 +1024,6 @@ private _drawNamedShape( marker: MarkerItem, pointPos: MarkerPoint, shape: 'tria
       }
       this._onHoverListeners.forEach((listener) => listener(event as MarkerLayerEvent, ret))
     } else {
-      this._requireViewport().getContainer().style.cursor = ''
       this._onHoverListeners.forEach((listener) => listener(event as MarkerLayerEvent, []))
     }
   }

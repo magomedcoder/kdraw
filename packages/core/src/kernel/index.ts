@@ -6,7 +6,7 @@ export type { BrowserFlags } from './browser'
 export { Class } from './class'
 export type { ClassConstructor } from './class'
 export { Evented }
-export type { Evented as EventedInstance, EventedConstructor, KdrawEvent, KdrawEventHandlerFn, KdrawEventHandlerFnMap, EventListener } from './events'
+export type { Evented as EventedInstance, EventedConstructor, KdrawEvent, KdrawMouseEvent, KdrawEventHandlerFn, KdrawEventHandlerFnMap, EventListener } from './events'
 export { Handler } from './handler'
 export type { Handler as HandlerInstance, HandlerConstructor } from './handler'
 export { Util }

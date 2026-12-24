@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { toXY, toXYBounds } from '@kdraw/core'
 import { KDraw, useKDraw } from '@kdraw/vue'
 import DemoShell from '../components/DemoShell.vue'
 import { MAP_CENTER, addOsm } from '../lib/map'
@@ -12,18 +13,41 @@ const kd = useKDraw({
 })
 addOsm(kd)
 
-const log = ref('ожидание событий')
+const view = ref('ожидание событий')
+const click = ref('кликните по карте')
+
+kd.whenReady(() => {
+  const center = toXY(MAP_CENTER)
+  const box = toXYBounds([37.60, 55.74], [37.62, 55.76])
+  view.value = [
+    `center ${center.toString()}`,
+    `bounds ${box.toBBoxString()}`,
+    `contains center: ${box.contains(center)}`,
+    `size ${kd.getSize().toString()}`,
+    `zoom ${kd.getZoom()}`,
+  ].join('\n')
+})
 
 kd.on('zoomend moveend click', (event) => {
   const type = String(event.type ?? 'event')
-  log.value = `${type}: zoom ${Number(kd.getZoom()).toFixed(2)} center ${kd.getCenter().toString()}`
+  view.value = `${type}: zoom ${Number(kd.getZoom()).toFixed(2)} center ${kd.getCenter().toString()}`
+})
+
+kd.on('click', (event) => {
+  const xy = event.xy as { x: number, y: number }
+  const point = kd.xyToContainerPoint(xy)
+  click.value = [
+    `xy ${xy.x.toFixed(5)}, ${xy.y.toFixed(5)}`,
+    `container ${point.toString()}`,
+    `distance to center ${toXY(xy).distanceTo(MAP_CENTER).toFixed(1)} м`,
+  ].join('\n')
 })
 </script>
 
 <template>
   <DemoShell
-    title="Viewport"
-    text="Управление видом: zoom, pan, flyTo, fitBounds, maxBounds"
+    title="Вид"
+    text="XY, zoom, pan, flyTo, fitBounds и перевод в пиксели"
   >
     <template #toolbar>
       <button
@@ -61,8 +85,10 @@ kd.on('zoomend moveend click', (event) => {
     </template>
     <KDraw :kd="kd" />
     <template #side>
-      <strong>События</strong>
-      <pre class="log">{{ log }}</pre>
+      <strong>Вид</strong>
+      <pre>{{ view }}</pre>
+      <strong>Клик</strong>
+      <pre>{{ click }}</pre>
     </template>
   </DemoShell>
 </template>

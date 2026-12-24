@@ -148,14 +148,6 @@ export const viewportZoomAnim = {
     this._animatingZoom = false
   },
 
-  /**
-   * Geolocation API: при успехе - [locationfound], при ошибке - [locationerror].
-   * Опционально выставляет вид по координатам (точность) или fitWorld при сбое.
-   * Без HTTPS в современных браузерах не работает (Chrome 50+).
-   * @param options 
-   * @returns 
-   */
-
 } as unknown as ViewportZoomAnim
 
 export interface ViewportZoomAnim {

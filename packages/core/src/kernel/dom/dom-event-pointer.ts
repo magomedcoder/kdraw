@@ -1,7 +1,7 @@
 import { falseFn } from '../util'
 
 /*
- * Расширяет kdraw.DomEvent: сопоставляет touch*-слушатели с Pointer Events, когда нативные Touch Events недоступны
+ * Расширяет DomEvent: сопоставляет touch*-слушатели с Pointer Events, когда нативные Touch Events недоступны
  */
 
 const POINTER_DOWN = 'pointerdown'

@@ -1,18 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import MapView from '../views/MapView.vue'
 import DrawView from '../views/DrawView.vue'
-import CoordsView from '../views/CoordsView.vue'
-import ViewportView from '../views/ViewportView.vue'
-import PathsView from '../views/PathsView.vue'
-import MarkersView from '../views/MarkersView.vue'
-import LayersView from '../views/LayersView.vue'
-import TilesView from '../views/TilesView.vue'
-import OverlaysView from '../views/OverlaysView.vue'
-import LabelsView from '../views/LabelsView.vue'
-import EditView from '../views/EditView.vue'
-import ToolsView from '../views/ToolsView.vue'
+import SchemeView from '../views/SchemeView.vue'
 import GraphView from '../views/GraphView.vue'
-import OverlapView from '../views/OverlapView.vue'
+import ViewView from '../views/ViewView.vue'
+import EventsView from '../views/EventsView.vue'
+import LinesView from '../views/LinesView.vue'
+import PolygonsView from '../views/PolygonsView.vue'
+import CirclesView from '../views/CirclesView.vue'
+import MarkersView from '../views/MarkersView.vue'
+import GroupsView from '../views/GroupsView.vue'
+import TilesView from '../views/TilesView.vue'
+import ToolsView from '../views/ToolsView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -32,19 +31,52 @@ const router = createRouter({
       component: DrawView
     },
     {
-      path: '/coords',
-      name: 'coords',
-      component: CoordsView
+      path: '/labels',
+      redirect: '/draw'
     },
     {
+      path: '/scheme',
+      name: 'scheme',
+      component: SchemeView
+    },
+    {
+      path: '/graph',
+      name: 'graph',
+      component: GraphView
+    },
+    {
+      path: '/view',
+      name: 'view',
+      component: ViewView
+    },
+    {
+      path: '/coords',
+      redirect: '/view' },
+    {
       path: '/viewport',
-      name: 'viewport',
-      component: ViewportView
+      redirect: '/view' },
+    {
+      path: '/events',
+      name: 'events',
+      component: EventsView
+    },
+    {
+      path: '/lines',
+      name: 'lines',
+      component: LinesView
     },
     {
       path: '/paths',
-      name: 'paths',
-      component: PathsView
+      redirect: '/lines' },
+    {
+      path: '/polygons',
+      name: 'polygons',
+      component: PolygonsView
+    },
+    {
+      path: '/circles',
+      name: 'circles',
+      component: CirclesView
     },
     {
       path: '/markers',
@@ -52,9 +84,17 @@ const router = createRouter({
       component: MarkersView
     },
     {
+      path: '/overlap',
+      redirect: '/markers'
+    },
+    {
+      path: '/groups',
+      name: 'groups',
+      component: GroupsView
+    },
+    {
       path: '/layers',
-      name: 'layers',
-      component: LayersView
+      redirect: '/groups'
     },
     {
       path: '/tiles',
@@ -63,35 +103,17 @@ const router = createRouter({
     },
     {
       path: '/overlays',
-      name: 'overlays',
-      component: OverlaysView
-    },
-    {
-      path: '/labels',
-      name: 'labels',
-      component: LabelsView
-    },
-    {
-      path: '/edit',
-      name: 'edit',
-      component: EditView
-    },
+      redirect: '/' },
     {
       path: '/tools',
       name: 'tools',
       component: ToolsView
     },
     {
-      path: '/graph',
-      name: 'graph',
-      component: GraphView
+      path: '/edit',
+      redirect: '/tools'
     },
-    {
-      path: '/overlap',
-      name: 'overlap',
-      component: OverlapView
-    }
-  ]
+  ],
 })
 
 export default router

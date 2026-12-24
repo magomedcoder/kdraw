@@ -1,7 +1,9 @@
 export { XY, toXY } from './xy'
+export type { XYExpression, XYTuple, XYLiteral } from './xy'
 export { XYBounds, toXYBounds } from './xy-bounds'
-import * as Projection from './projection/index'
-export { Projection }
-export * from './crs/index'
-export * from './tile/index'
+export type { XYBoundsExpression, XYBoundsCornerTuple } from './xy-bounds'
+export type { CRS } from './crs/crs'
+export { SimpleCRS, EPSG3395CRS, EPSG3857CRS } from './crs/index'
+export { TileLayer, tileLayer } from './tile/tile-layer'
+export type { TileLayerOptions } from './tile/tile-layer'
 export { GeoJSON, geoJSON } from '../../scene/geo-json'

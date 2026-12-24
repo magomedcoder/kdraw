@@ -8,7 +8,10 @@ defineProps<{
 <template>
   <section class="demo">
     <header class="demo-head">
-      <h1>{{ title }}</h1>
+      <div class="demo-heading">
+        <h1>{{ title }}</h1>
+        <p class="demo-text">{{ text }}</p>
+      </div>
       <div class="toolbar">
         <slot name="toolbar" />
       </div>

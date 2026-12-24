@@ -40,17 +40,6 @@ export function pointToSegmentDistance(p: Point, p1: Point, p2: Point): number {
 }
 
 /**
- * Ближайшая к p точка на отрезке p1 - p2
- * @param p 
- * @param p1 
- * @param p2 
- * @returns 
- */
-export function closestPointOnSegment(p: Point, p1: Point, p2: Point): Point {
-  return _sqClosestPointOnSegment(p, p1, p2) as Point
-}
-
-/**
  * Упрощение Ramer-Douglas-Peucker
  * @param points 
  * @param sqTolerance 

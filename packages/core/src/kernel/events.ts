@@ -13,6 +13,13 @@ export interface KdrawEvent {
   [key: string]: unknown
 }
 
+export interface KdrawMouseEvent extends KdrawEvent {
+  xy: import('../surfaces/geo/xy').XY
+  containerPoint: import('./math/point').Point
+  layerPoint: import('./math/point').Point
+  originalEvent: Event
+}
+
 export type KdrawEventHandlerFnMap = Record<string, KdrawEventHandlerFn>
 
 export interface EventListener {

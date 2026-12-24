@@ -61,6 +61,14 @@ body {
   text-decoration: underline;
 }
 
+.nav-group {
+  margin: 10px 8px 4px;
+  color: #94a3b8;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .nav a:not(.brand):not(.nav-repo) {
   display: block;
   padding: 5px 8px;
@@ -97,9 +105,20 @@ body {
   border-bottom: 1px solid #e2e8f0;
 }
 
+.demo-heading {
+  min-width: 0;
+}
+
 .demo-head h1 {
   font-size: 15px;
   font-weight: 700;
+}
+
+.demo-text {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .toolbar {

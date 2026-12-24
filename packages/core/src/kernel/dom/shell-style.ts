@@ -14,15 +14,6 @@ export function applyContainerShell (el: HTMLElement): void {
   syncContainerChrome(el)
 }
 
-export function applyPaneShell (el: HTMLElement): void {
-  el.style.position = 'absolute'
-  el.style.left = '0'
-  el.style.top = '0'
-  if (!el.style.zIndex) {
-    el.style.zIndex = '400'
-  }
-}
-
 export function applyCanvasShell (el: HTMLElement): void {
   el.style.position = 'absolute'
   el.style.left = '0'

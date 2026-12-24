@@ -4,7 +4,7 @@ import type { KdrawEvent } from '../../kernel/events'
 import type { Point } from '../../kernel/math/point'
 
 /**
- * kdraw.Handler.DoubleClickZoom - масштабирование двойным щелчком, включено по умолчанию
+ * DoubleClickZoom - масштабирование двойным щелчком, включено по умолчанию
  */
 
 export interface DoubleClickZoomHandler extends HandlerInstance {

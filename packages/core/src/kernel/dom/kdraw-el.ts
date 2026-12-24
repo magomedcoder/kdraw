@@ -6,7 +6,6 @@ export interface KdrawDomEl extends HTMLElement {
   _kdraw_id?: number
   _kdraw_pos?: { x: number; y: number }
   _kdraw_events?: Record<string, unknown>
-  _kdraw_disable_click?: boolean
   _kdraw_disable_events?: boolean
 }
 
@@ -22,13 +21,6 @@ export function getKdrawId(el: HTMLElement): number | undefined {
   return (el as KdrawDomEl)._kdraw_id
 }
 
-export function setKdrawId(el: HTMLElement, id: number): void {
-  const node = asKdrawEl(el)
-  if (node) {
-    node._kdraw_id = id
-  }
-}
-
 export function deleteKdrawId(el: HTMLElement): void {
   delete (el as KdrawDomEl)._kdraw_id
 }
@@ -42,10 +34,6 @@ export function setKdrawPos(el: HTMLElement, pos: { x: number; y: number }): voi
   if (node) {
     node._kdraw_pos = pos
   }
-}
-
-export function isClickDisabled(el: HTMLElement): boolean {
-  return !!(el as KdrawDomEl)._kdraw_disable_click
 }
 
 export function areEventsDisabled(el: HTMLElement): boolean {

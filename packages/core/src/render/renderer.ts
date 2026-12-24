@@ -26,8 +26,6 @@ export interface Renderer extends SceneObject {
   _bringToBack(layer: Path): void
 }
 
-export type RendererConstructor = typeof Renderer
-
 export class Renderer extends SceneObject {
   declare options: RendererOptions
   declare _container?: HTMLElement

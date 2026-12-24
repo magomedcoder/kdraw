@@ -3,7 +3,8 @@ import { Path } from './path'
 import * as Util from '../kernel/util'
 import { toXY, type XY, type XYExpression } from '../surfaces/geo/xy'
 import { XYBounds } from '../surfaces/geo/xy-bounds'
-import { Earth } from '../surfaces/geo/crs/crs-earth'
+import { EarthCRS } from '../surfaces/geo/crs/crs-earth'
+import { EARTH_RADIUS_M } from '../surfaces/geo/earth-geo'
 
 export interface CircleOptions extends CircleMarkerOptions {
   radius: number
@@ -61,9 +62,9 @@ export class Circle extends CircleMarker implements Circle {
     const map = this._map!
     const crs = map.options.crs!
 
-    if (crs.distance === Earth.distance) {
+    if (crs instanceof EarthCRS) {
       const d = Math.PI / 180
-      const latR = (this._mRadius / Earth.R!) / d
+      const latR = (this._mRadius / (crs.R ?? EARTH_RADIUS_M)) / d
       const top = map.project([lng, lat + latR])
       const bottom = map.project([lng, lat - latR])
       const p = top.add(bottom).divideBy(2)

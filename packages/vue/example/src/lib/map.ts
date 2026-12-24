@@ -6,7 +6,6 @@ export const MAP_CENTER: [number, number] = [37.61, 55.75]
 export function addOsm(kd: KDrawHandle) {
   return tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: '© OpenStreetMap',
   }).addTo(kd)
 }
 

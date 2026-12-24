@@ -1,8 +1,10 @@
 import type { KdrawPathLabelLine } from '../types'
+import { graphPortAnchors } from './anchors'
 import type { GraphNodeInput, GraphPortAnchor } from './types'
 
+export { graphPortAnchors }
+
 const MAX_NAME_LINES = 24
-const PORT_NAME_MAX = 10
 const LABEL_PAD_X = 8
 const LABEL_PAD_Y = 6
 const LABEL_TEXT_GAP = 6
@@ -183,18 +185,6 @@ export function wrapGraphLabelByWidth (
   return lines.slice(0, linesCap)
 }
 
-/**
- * Перенос названия ноды по словам и длинным токенам
- * @param text 
- * @param maxChars 
- * @param maxLines 
- * @returns 
- */
-export function wrapGraphLabel (text: string, maxChars: number, maxLines = MAX_NAME_LINES): string[] {
-  const limit = Math.max(4, Math.floor(maxChars) || 18)
-  return wrapGraphLabelByWidth(text, limit * 12 * CHAR_WIDTH, maxLines, 12)
-}
-
 function toScreen (layout: number, scale: number): number {
   return layout * scale
 }
@@ -278,30 +268,6 @@ export function graphInnerFrame (
     centerX: wrapLeft + width / 2,
     centerY: wrapTop + height / 2,
   }
-}
-
-export function graphLabelInnerWidth (node: GraphNodeInput, textSize = 12): number {
-  return graphInnerFrame(node, textSize, 1).width
-}
-
-export function graphNameCharLimit (node: GraphNodeInput, textSize = 12): number {
-  return Math.max(4, Math.floor(graphInnerFrame(node, textSize, 1).width / Math.max(4, textSize * CHAR_WIDTH)))
-}
-
-export function graphNameLineLimit (node: GraphNodeInput, textSize = 12): number {
-  const inner = graphInnerFrame(node, textSize, 1)
-  const lineH = Math.max(1, textSize * 1.25)
-  const badge = node.visual.badge ? 1 : 0
-  return Math.max(1, Math.floor(inner.height / lineH) - badge)
-}
-
-export function truncatePortName (name: string, max = PORT_NAME_MAX): string {
-  const text = String(name || '').trim()
-  const limit = Math.max(2, Math.floor(max) || PORT_NAME_MAX)
-  if (text.length <= limit) {
-    return text
-  }
-  return `${text.slice(0, Math.max(1, limit - 1))}...`
 }
 
 function fitCacheKey (
@@ -407,15 +373,6 @@ export function fitGraphLabel (
   return fitted
 }
 
-export function graphNodeLabelLines (node: GraphNodeInput, textSize = 12): KdrawPathLabelLine[] {
-  return fitGraphLabel(node, textSize, { scale: 1 }).lines
-}
-
-export function graphPortNameLimit (node: GraphNodeInput, textSize = 10): number {
-  const side = Math.max(24, node.width * 0.28)
-  return Math.max(3, Math.min(PORT_NAME_MAX, Math.floor(side / Math.max(4, textSize * CHAR_WIDTH))))
-}
-
 export function graphPortDisplayName (
   node: GraphNodeInput,
   anchor: GraphPortAnchor,
@@ -452,11 +409,6 @@ export function graphKindDash (kind?: string): string | null {
   return null
 }
 
-export function clearGraphLabelCache () {
-  measureCache.clear()
-  fitCache.clear()
-}
-
 export const GRAPH_DESIGN_ZOOM = -1
 export const GRAPH_TEXT_BASE = 6
 export const GRAPH_PORT_TEXT_BASE = 6
@@ -489,7 +441,7 @@ export type GraphPaintedNode = {
 }
 
 /**
- * Экранный масштаб CRS.Simple: layout px * 2^zoom
+ * Экранный масштаб SimpleCRS: layout px * 2^zoom
  * @param zoom 
  * @returns 
  */
@@ -569,28 +521,6 @@ function bodyChrome (node: GraphNodeInput) {
   }
 }
 
-function paintAnchors (node: GraphNodeInput): GraphPortAnchor[] {
-  if (node.portAnchors?.length) {
-    return node.portAnchors
-  }
-  const out: GraphPortAnchor[] = []
-  const place = (ports: { key: string }[] | undefined, side: 'in' | 'out') => {
-    const list = ports || []
-    const n = Math.max(list.length, 1)
-    for (let i = 0; i < list.length; i++) {
-      out.push({
-        key: list[i].key,
-        side,
-        x: side === 'in' ? 6 : node.width - 6,
-        y: node.height * ((i + 0.5) / n),
-      })
-    }
-  }
-  place(node.visual.inPorts, 'in')
-  place(node.visual.outPorts, 'out')
-  return out
-}
-
 /**
  * Готовая раскладка узла: рамка, порты, подпись по центру
  * @param node 
@@ -617,8 +547,11 @@ export function paintGraphNode (
   const textOffsetY = inner.centerY - screenH / 2
   const v = node.visual
   const root = Boolean(v.isRoot)
-  const anchors = paintAnchors(node)
-  const radius = root ? metrics.rootPortRadius : metrics.portRadius
+  const anchors = graphPortAnchors(node)
+  const customRadius = Number(v.radius)
+  const radius = Number.isFinite(customRadius) && customRadius > 0
+    ? Math.max(GRAPH_PORT_RADIUS_MIN, customRadius * (metrics.scale / graphScreenScale(GRAPH_DESIGN_ZOOM)))
+    : (root ? metrics.rootPortRadius : metrics.portRadius)
 
   const body = {
     ...chrome,
@@ -692,6 +625,9 @@ export function graphPaintKey (node: GraphNodeInput, zoom: number): string {
     v.textColor,
     v.highlighted ? 1 : 0,
     v.isRoot ? 1 : 0,
+    v.radius ?? '',
+    v.portFill || '',
+    v.portStroke || '',
     painted.metrics.textSize,
     painted.fitted.lineCount,
     painted.ports.length,

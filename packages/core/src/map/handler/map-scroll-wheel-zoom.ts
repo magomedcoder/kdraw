@@ -5,7 +5,7 @@ import * as DomEvent from '../../kernel/dom/dom-event'
 import * as Util from '../../kernel/util'
 
 /**
- * kdraw.Handler.ScrollWheelZoom - масштабирование колёсиком мыши
+ * ScrollWheelZoom - масштабирование колёсиком мыши
  */
 
 /**
@@ -16,7 +16,7 @@ import * as Util from '../../kernel/util'
  * -- Минимальный интервал между событиями колеса (мс). По умолчанию не чаще одного раза за 40 мс
  * 
  * - wheelPxPerZoomLevel
- * -- Сколько пикселей прокрутки ([kdraw.DomEvent.getWheelDelta]) соответствуют одному уровню zoom. Меньшее значение - быстрее масштабирование
+ * -- Сколько пикселей прокрутки (DomEvent.getWheelDelta) соответствуют одному уровню zoom. Меньшее значение - быстрее масштабирование
  */
 
 export interface ScrollWheelZoomHandler extends HandlerInstance {

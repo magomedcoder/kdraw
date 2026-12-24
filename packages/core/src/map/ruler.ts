@@ -1,6 +1,8 @@
 import { FeatureGroup, featureGroup } from '../scene/feature-group'
 import { CanvasHandle } from '../geometry-model/marker/canvas-handle'
 import { Polyline, polyline } from '../geometry-model/polyline'
+import * as DomUtil from '../kernel/dom/dom-util'
+import { syncContainerChrome } from '../kernel/dom/shell-style'
 import type { XY } from '../surfaces/geo/xy'
 import type { Viewport } from '../scene/viewport'
 import type { KdrawRulerOptions } from '../types'
@@ -44,12 +46,16 @@ export class Ruler {
 
   show(show: boolean) {
     if (show) {
-      this.map.getContainer().style.cursor = 'crosshair'
+      const container = this.map.getContainer()
+      DomUtil.addClass(container, 'kdraw-crosshair')
+      syncContainerChrome(container)
       this.map.on('click', this.click as (e: unknown) => void)
       this.currentPolyline.addTo(this.map)
       this.currentLayer.addTo(this.map)
     } else {
-      this.map.getContainer().style.cursor = ''
+      const container = this.map.getContainer()
+      DomUtil.removeClass(container, 'kdraw-crosshair')
+      syncContainerChrome(container)
       this.map.off('click', this.click as (e: unknown) => void)
       this.layers.forEach((layer) => layer.clearLayers())
       this.polylines.forEach((polylineLayer) => polylineLayer.setXYs([]))

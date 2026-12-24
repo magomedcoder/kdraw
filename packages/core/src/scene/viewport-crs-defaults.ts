@@ -13,7 +13,7 @@ type ViewportDefaultsTarget = {
 }
 
 /**
- * Схемные дефолты для infinite CRS (CRS.Simple).
+ * Схемные дефолты для infinite CRS (SimpleCRS).
  * Смотрит входящие options: после setOptions zoomSnap карты уже 1.
  * @param incoming 
  * @param target 

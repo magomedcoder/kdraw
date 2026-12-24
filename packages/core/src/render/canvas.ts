@@ -50,8 +50,6 @@ export type CanvasDrawOrder = {
   next: CanvasDrawOrder | null
 }
 
-export type CanvasConstructor = typeof Canvas
-
 /**
  * Рендерер Path на off-DOM <canvas>-буфере; буфер блитится в world canvas (render/compositor).
  * Рисование и hit-test - методы класса; DOM-события приходят от compositor.
@@ -641,13 +639,4 @@ export class Canvas extends Renderer {
     this._drawFirst = order
     this._requestRedraw(layer)
   }
-}
-
-/**
- * Canvas-рендерер Path
- * @param options
- * @returns 
- */
-export function canvas(options?: CanvasOptions): Canvas {
-  return new Canvas(options)
 }

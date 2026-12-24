@@ -1,7 +1,7 @@
 export type GraphPoint = { x: number; y: number }
 
 /**
- * Layout (x->вправо, y->вниз) -> scene XY для CRS.Simple.
+ * Layout (x->вправо, y->вниз) -> scene XY для SimpleCRS.
  * LonLat: Point(scene.x, scene.y); transformation (1,0,-1,0) -> экран (scene.x, -scene.y).
  */
 export function layoutToSceneXY (lx: number, ly: number): GraphPoint {

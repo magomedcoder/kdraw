@@ -4,7 +4,7 @@
  */
 
 /**
- * Радиус сферы CRS.Earth, метры
+ * Радиус сферы EarthCRS, метры
  */
 export const EARTH_RADIUS_M = 6371000
 

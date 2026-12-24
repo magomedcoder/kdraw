@@ -11,27 +11,20 @@ yarn add @kdraw/core@file:../kdraw/packages/core
 yarn add @kdraw/vue@file:../kdraw/packages/vue # опционально, Vue 3
 ```
 
-Из git (подкаталог пакета):
+Из git
 
 ```bash
 yarn add @kdraw/core@git+https://github.com/magomedcoder/kdraw.git#path:packages/core
 # yarn add @kdraw/vue@git+https://github.com/magomedcoder/kdraw.git#path:packages/vue
 ```
 
-В `package.json`:
-
-```json
-"@kdraw/core": "file:../kdraw/packages/core",
-"@kdraw/vue": "file:../kdraw/packages/vue"
-```
-
 ---
 
 
 ```ts
-import { createKDraw, polyline, circleMarker, toXY, XY, featureGroup, CRS } from '@kdraw/core'
+import { createKDraw, polyline, circleMarker, toXY, XY, featureGroup, SimpleCRS, EPSG3857CRS, EPSG3395CRS } from '@kdraw/core'
 import { tileLayer } from '@kdraw/core/geo' // карта / тайлы
-import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на CRS.Simple
+import { mountGraphScene, layoutToSceneXY } from '@kdraw/core/graph' // граф на SimpleCRS
 import { KDraw, useKDraw } from '@kdraw/vue' // Vue 3
 ```
 
@@ -135,9 +128,9 @@ const kd = createKDraw(document.getElementById('map')!, {
   // uiPrint: false, // не рисовать UI-проход при печати
 })
 
-// Схема: CRS.Simple сам даёт zoom 0, min/max -2/2, zoomSnap 0.25
+// Схема: SimpleCRS сам даёт zoom 0, min/max -2/2, zoomSnap 0.25
 const kd = createKDraw(el, {
-  crs: CRS.Simple,
+  crs: SimpleCRS,
   center: [0, 0],
   renderer: new LabelText({
     collisionFlg: false
@@ -193,10 +186,8 @@ kd.getSize() // Point
 kd.getPixelBounds()
 kd.getPixelOrigin()
 kd.getPixelWorldBounds()
-kd.getPane('myPane') // только DOM-pane из createPane; overlayPane и др
-kd.getPanes()
 kd.getPaneOrder('overlayPane') // 400 - логический z
-kd.setPaneOrder('myPane', 450) // z без DOM
+kd.setPaneOrder('cableDraftPane', 350)
 kd.getZoomScale(15)
 kd.getScaleZoom(2)
 ```
@@ -227,8 +218,6 @@ kd.addLayer(layer)
 kd.removeLayer(layer)
 kd.hasLayer(layer)
 kd.eachLayer((layer) => {})
-kd.getRenderer(pathLayer)
-kd.createPane('myPane') // app HTML на container, z-index = getPaneOrder; позиции - container px
 ```
 
 ### Popup / tooltip на карте
@@ -635,7 +624,6 @@ img.setStyle({
 })
 img.bringToFront()
 img.bringToBack()
-img.getElement()
 img.getCenter()
 ```
 
@@ -659,19 +647,19 @@ CRS:
 
 ```ts
 createKDraw(el, {
-  crs: EPSG3857,
+  crs: EPSG3857CRS,
   center: [...],
   zoom: 10
 })
 
 createKDraw(el, {
-  crs: EPSG3395,
+  crs: EPSG3395CRS,
   center: [...],
   zoom: 10
 })
 
 createKDraw(el, {
-  crs: CRS.Simple,
+  crs: SimpleCRS,
   center: [0, 0],
   zoom: 0
 })
@@ -679,7 +667,7 @@ createKDraw(el, {
 
 ---
 
-## 8. LabelText / Canvas / Marker / Ruler
+## 8. LabelText / Marker / Ruler
 
 ```ts
 const labels = new LabelText({
@@ -688,7 +676,7 @@ const labels = new LabelText({
 const kd = createKDraw(el, {
   center: [0, 0],
   zoom: 0,
-  crs: CRS.Simple,
+  crs: SimpleCRS,
   renderer: labels,
 })
 
@@ -698,11 +686,6 @@ polyline(xys, {
   textSize: 12,
   textAlign: 'center',
   textRotate: 0,
-}).addTo(kd)
-
-const canvas = canvas() // отдельный renderer; на схемах лучше общий LabelText
-polyline(xys, {
-  renderer: canvas
 }).addTo(kd)
 
 const pins = new Marker({ }).addTo(kd)
@@ -770,8 +753,8 @@ const kd = createKDraw(el, {
     {
       text: 'Отмена',
       callback: () => {}
-    },
-  ],
+    }
+  ]
 })
 
 kd.contextmenu?.showAt(containerPoint)
@@ -794,54 +777,59 @@ path.on('dragstart drag dragend', (e) => console.log(e.xy))
 ### Graph на plane @kdraw/core/graph
 
 ```ts
-import { CRS, LabelText, createDocument, createKDraw } from '@kdraw/core'
-import { mountGraphScene } from '@kdraw/core/graph'
+import { LabelText, SimpleCRS, createDocument, createKDraw } from '@kdraw/core'
+import { fitGraphScene, mountGraphScene } from '@kdraw/core/graph'
 
 const map = createKDraw(el, {
-  crs: CRS.Simple,
+  crs: SimpleCRS,
   center: [0, 0],
   zoom: -1,
   renderer: new LabelText({
     collisionFlg: false
-  }),
+  })
 })
 const layers = createDocument([]).addTo(map)
 
 const mount = mountGraphScene(layers, {
-  nodes: [{
-    id: 'a',
-    x: 0,
-    y: 0,
-    width: 160,
-    height: 56,
-    visual: {
-      label: 'Node1',
-      badge: 'Node2',
-      inPorts: [
-        { key: 'in' }
-      ],
-      outPorts: [
-        { key: 'out' }
-      ]
-    }
-  }],
-  edges: [{
-    id: 'e1',
-    source: 'a',
-    target: 'b',
-    sourceOffset: {
-      x: 160,
-      y: 28
-    },
-    targetOffset: {
+  nodes: [
+    {
+      id: 'a',
       x: 0,
-      y: 28
-    },
-  }],
+      y: 0,
+      width: 160,
+      height: 56,
+      visual: {
+        label: 'Node1',
+        badge: 'Node2',
+        inPorts: [
+          { key: 'in' }
+        ],
+        outPorts: [
+          { key: 'out' }
+        ]
+      }
+    }
+  ],
+  edges: [
+    {
+      id: 'e1',
+      source: 'a',
+      target: 'b',
+      sourcePort: 'out',
+      targetPort: 'in',
+    }
+  ],
 }, {
   onPortClick: (id, port) => {},
   onNodeDragEnd: (id, pos) => {},
+  onEdgeClick: (id) => {},
 })
+
+mount.update(nextScene)
+mount.setZoom(map.getZoom())
+mount.moveNode('a', { x: 40, y: 20 })
+fitGraphScene(map, mount.scene, { padding: [40, 40] })
+
 ```
 
 ---

@@ -10,5 +10,3 @@ export class EarthCRS extends CRS {
     return earthDistanceMeters(xy1.x, xy1.y, xy2.x, xy2.y, this.R)
   }
 }
-
-export const Earth = new EarthCRS()

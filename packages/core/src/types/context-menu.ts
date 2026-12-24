@@ -18,8 +18,6 @@ export interface KdrawContextMenuItem {
   index?: number
   icon?: string
   retinaIcon?: string
-  iconCls?: string
-  retinaIconCls?: string
   danger?: boolean
   className?: string
 }
@@ -48,7 +46,6 @@ export interface KdrawContextMenuHandler {
   removeAllItems(): void
   hideAllItems(): void
   showAllItems(): void
-  setDisabled(item: KdrawContextMenuItemRef, disabled: boolean): void
   isVisible(): boolean
   revealRefreshItemFirst(): number
   createItems(): void // Пересобрать пункты из map.options.contextmenuItems

@@ -29,11 +29,6 @@ export function extend<T extends object>(dest?: T | null, ...sources: Array<obje
 }
 
 /**
- * Псевдоним Object.create
- */
-export const create: typeof Object.create = Object.create
-
-/**
  * C привязанным контекстом и аргументами
  * @param fn 
  * @param obj 

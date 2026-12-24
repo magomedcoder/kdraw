@@ -5,7 +5,7 @@ export type BoundsExpression = Bounds | BoundsCornerTuple | PointExpression[]
 
 /**
  * Прямоугольник в пикселях: min - верхний левый, max - нижний правый.
- * Фабрика - toBounds; снаружи kdraw.bounds
+ * Фабрика - toBounds
  */
 export class Bounds {
   min?: Point
@@ -167,7 +167,7 @@ export class Bounds {
 
 /**
  * Фабрика Bounds: два угла или массив точек.
- * Публично - kdraw.bounds
+ * Публично - toBounds
  * @param a 
  * @param b 
  * @returns 

@@ -23,7 +23,6 @@ export interface ImageOverlay extends SceneObject {
   setUrl(url: string): this
   setBounds(bounds: XYBoundsExpression): this
   getBounds(): XYBounds
-  getElement(): HTMLImageElement | HTMLCanvasElement | undefined
   getCenter(): ReturnType<XYBounds['getCenter']>
 }
 
@@ -129,14 +128,6 @@ export class ImageOverlay extends SceneObject {
 
   getBounds () {
     return this._bounds
-  }
-
-  /**
-   * Исходное изображение (DOM-элемента на сцене нет)
-   * @returns 
-   */
-  getElement () {
-    return this._image
   }
 
   private _loadImage () {

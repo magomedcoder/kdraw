@@ -1,10 +1,7 @@
-import type { GraphPoint } from './coords.js'
+import type { GraphPoint } from './coords'
 
 /**
  * Ортогональный путь между двумя точками в layout-координатах
- * @param from 
- * @param to 
- * @returns 
  */
 export function orthoPath (from: GraphPoint, to: GraphPoint): GraphPoint[] {
   const dx = to.x - from.x
@@ -18,11 +15,11 @@ export function orthoPath (from: GraphPoint, to: GraphPoint): GraphPoint[] {
   const midX = from.x + dx * 0.5
   return [
     from,
-    { 
+    {
       x: midX,
       y: from.y
     },
-    { 
+    {
       x: midX,
       y: to.y
     },
@@ -32,9 +29,6 @@ export function orthoPath (from: GraphPoint, to: GraphPoint): GraphPoint[] {
 
 /**
  * Layout-точка якоря: позиция ноды + offset от top-left
- * @param nodePos 
- * @param offset 
- * @returns 
  */
 export function anchorPoint (nodePos: GraphPoint, offset?: GraphPoint | null): GraphPoint {
   return {

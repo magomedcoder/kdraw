@@ -121,7 +121,7 @@ export function getPosition(el?: DomElement | null): Point {
 // Внутренне Kdraw подавляет выделение при drag на карте.
 // Действует на весь документ.
 
-// Отменяет эффект [kdraw.DomUtil.disableTextSelection].
+// Отменяет эффект disableTextSelection.
 let _userSelect: string | undefined
 
 export function disableTextSelection(): void {
@@ -136,14 +136,14 @@ export function enableTextSelection(): void {
 }
 
 /**
- * Как [kdraw.DomUtil.disableTextSelection], но для dragstart при перетаскивании изображения
+ * Как disableTextSelection, но для dragstart при перетаскивании изображения
  */
 export function disableImageDrag(): void {
   DomEvent.on(window, 'dragstart', DomEvent.preventDefault as DomEvent.DomEventHandler)
 }
 
 /**
- * Отменяет эффект [`kdraw.DomUtil.disableImageDrag`]
+ * Отменяет эффект disableImageDrag
  */
 export function enableImageDrag(): void {
   DomEvent.off(window, 'dragstart', DomEvent.preventDefault as DomEvent.DomEventHandler)
@@ -173,7 +173,7 @@ export function preventOutline(element: HTMLElement): void {
 }
 
 /**
- * Отменяет эффект предыдущего [kdraw.DomUtil.preventOutline]()
+ * Отменяет эффект предыдущего preventOutline()
  * @returns 
  */
 export function restoreOutline(): void {

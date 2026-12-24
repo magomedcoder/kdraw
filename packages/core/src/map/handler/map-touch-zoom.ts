@@ -7,7 +7,7 @@ import * as Util from '../../kernel/util'
 import * as DomUtil from '../../kernel/dom/dom-util'
 import { syncContainerChrome } from '../../kernel/dom/shell-style'
 /**
- * kdraw.Handler.TouchZoom - pinch-zoom на поддерживаемых мобильных браузерах
+ * TouchZoom - pinch-zoom на поддерживаемых мобильных браузерах
  */
 
 /***

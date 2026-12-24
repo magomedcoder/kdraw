@@ -1,7 +1,7 @@
 import * as Util from '../kernel/util'
 import { Evented, type KdrawEvent, type KdrawEventHandlerFn } from '../kernel/events'
 import type { HandlerConstructor } from '../kernel/handler'
-import { EPSG3857 } from '../surfaces/geo/crs/crs-epsg3857'
+import { EPSG3857CRS } from '../surfaces/geo/crs/crs-epsg3857'
 import { toXY, XY } from '../surfaces/geo/xy'
 import { toXYBounds, XYBounds } from '../surfaces/geo/xy-bounds'
 import { Point, toPoint } from '../kernel/math/point'
@@ -9,7 +9,7 @@ import { Bounds, toBounds } from '../kernel/math/bounds'
 import Browser from '../kernel/browser'
 import * as DomEvent from '../kernel/dom/dom-event'
 import * as DomUtil from '../kernel/dom/dom-util'
-import { areEventsDisabled, isClickDisabled, deleteKdrawId, getKdrawId } from '../kernel/dom/kdraw-el'
+import { areEventsDisabled, deleteKdrawId, getKdrawId } from '../kernel/dom/kdraw-el'
 import { PosAnimation, type PosTarget } from '../kernel/dom/pos-animation'
 import { destroyWorldCompositor, getWorldCompositor } from '../render/compositor'
 import { applyContainerShell } from '../kernel/dom/shell-style'
@@ -96,12 +96,6 @@ export interface ViewportInvalidateSizeOptions {
   debounceMoveend?: boolean
 }
 
-export interface ViewportLocateOptions extends PositionOptions {
-  setView?: boolean
-  maxZoom?: number
-  watch?: boolean
-}
-
 export type ViewportMoveEventData = {
   zoomAnim?: boolean
   flyTo?: boolean
@@ -148,7 +142,7 @@ type ZoomAnimState = {
  * Вид / DOM / CRS - в теле класса; zoom-anim, panes, layers - Object.assign из viewport-*.ts.
  *
  * const kd = createKDraw(el, {
- *   center: [55.755819, 37.617644],
+ *   center: [37.617644, 55.755819],
  *   zoom: 12
  * })
  */
@@ -187,14 +181,11 @@ export class Viewport extends Evented {
   declare _flyToFrame?: number
   declare _zoomAnim?: ZoomAnimState
   declare _zoomAnimFrame?: number
-  declare _locateOptions?: Record<string, unknown>
-  declare _locationWatchId?: number
   /**
    * Pan offset в CSS px: layerPoint = containerPoint - _panPos.
    * Единственный источник сдвига вида между _resetView; DOM не двигается.
    */
   declare _panPos: Point
-  declare _panes: Record<string, HTMLElement>
   declare _paneOrder: Record<string, number>
   declare _paneRenderers: Record<string, SceneObject | false | undefined>
   declare _pixelOrigin?: import('../kernel/math/point').Point
@@ -896,98 +887,6 @@ export class Viewport extends Evented {
     return Math.max(min, Math.min(max, z))
   }
 
-  locate(options?: ViewportLocateOptions) {
-    options = this._locateOptions = Util.extend({
-      timeout: 10000,
-      watch: false
-      // setView: false по умолчанию
-    }, options)
-
-    if (!('geolocation' in navigator)) {
-      this._handleGeolocationError({
-        code: 0,
-        message: 'Геолокация не поддерживается'
-      })
-      return this
-    }
-
-    const onResponse = Util.bind(this._handleGeolocationResponse, this)
-    const onError = Util.bind(this._handleGeolocationError, this)
-
-    if (options.watch) {
-      this._locationWatchId = navigator.geolocation.watchPosition(onResponse, onError, options)
-    } else {
-      navigator.geolocation.getCurrentPosition(onResponse, onError, options)
-    }
-    return this
-  }
-
-  /**
-   * Останавливает watch из map.locate({watch: true}) и сбрасывает setView у опций locate
-   * @returns 
-   */
-  stopLocate() {
-    if (navigator.geolocation && navigator.geolocation.clearWatch) {
-      navigator.geolocation.clearWatch(this._locationWatchId!)
-    }
-
-    if (this._locateOptions) {
-      this._locateOptions.setView = false
-    }
-
-    return this
-  }
-
-  _handleGeolocationError(error?: GeolocationPositionError | { code: number; message?: string }) {
-    if (!getKdrawId(this._container)) {
-      return
-    }
-
-    const c = error!.code
-    const message = error!.message || (c === 1 ? 'permission denied' : (c === 2 ? 'position unavailable' : 'timeout'))
-
-    if (this._locateOptions?.setView && !this._loaded) {
-      this.fitWorld()
-    }
-
-    this.fire('locationerror', {
-      code: c,
-      message: `Ошибка геолокации: ${message}.`
-    })
-  }
-
-  _handleGeolocationResponse(pos?: GeolocationPosition) {
-    if (!getKdrawId(this._container) || !pos) {
-      return
-    }
-
-    const lat = pos.coords.latitude
-    const lng = pos.coords.longitude
-    const xy = new XY(lng, lat)
-    const bounds = xy.toBounds(pos.coords.accuracy * 2)
-    const options = this._locateOptions
-
-    if (options?.setView) {
-      const zoom = this.getBoundsZoom(bounds)
-      this.setView(xy, options.maxZoom ? Math.min(zoom, options.maxZoom as number) : zoom)
-    }
-
-    const data: Record<string, unknown> = {
-      xy: xy,
-      bounds: bounds,
-      timestamp: pos.timestamp
-    }
-
-    for (const key of Object.keys(pos.coords) as (keyof GeolocationCoordinates)[]) {
-      const value = pos.coords[key]
-      if (typeof value === 'number') {
-        data[key] = value
-      }
-    }
-
-    this.fire('locationfound', data)
-  }
-
   getCenter() {
     this._checkIfLoaded()
 
@@ -1072,14 +971,6 @@ export class Viewport extends Evented {
     return this.options.crs!.getProjectedBounds(zoom === undefined ? this.getZoom() : zoom)
   }
 
-  /**
-   * DOM-pane по имени - только pane, явно созданный через createPane (app HTML).
-   * tilePane/overlayPane/markerPane - только ключи порядка (getPaneOrder), DOM для них нет:
-   * встроенные слои рисуются в единственный canvas. 
-   * Для z без DOM - setPaneOrder.
-   * @param pane 
-   * @returns HTMLElement pane или undefined, если такого DOM-pane нет
-   */
   getContainer() {
     return this._container
   }
@@ -1341,19 +1232,9 @@ export class Viewport extends Evented {
     return targets
   }
 
-  _isClickDisabled(el?: EventTarget | null) {
-    let node = el as Node | null | undefined
-    while (node && node !== this._container) {
-      if (node.nodeType === 1 && isClickDisabled(node as HTMLElement)) {
-        return true
-      }
-      node = node.parentNode
-    }
-  }
-
   _handleDOMEvent(e: Event) {
     const el = e.target
-    if (!this._loaded || (el instanceof Node && el.nodeType === 1 && areEventsDisabled(el as HTMLElement)) || e.type === 'click' && this._isClickDisabled(el)) {
+    if (!this._loaded || (el instanceof Node && el.nodeType === 1 && areEventsDisabled(el as HTMLElement))) {
       return
     }
 
@@ -1494,10 +1375,6 @@ export class Viewport extends Evented {
       delete (this as { _containerId?: number })._containerId
     }
 
-    if (this._locationWatchId !== undefined) {
-      this.stopLocate()
-    }
-
     this._cancelZoomAnim()
     this._stop()
 
@@ -1516,15 +1393,11 @@ export class Viewport extends Evented {
     for (i in this._layers) {
       this._layers[i].remove()
     }
-    for (i in this._panes) {
-      DomUtil.remove(this._panes[i])
-    }
 
     // один canvas: compositor снимает и UI-проход
     destroyWorldCompositor(this)
 
     this._layers = {}
-    this._panes = {}
     delete this._renderer
 
     return this
@@ -1548,10 +1421,7 @@ export class Viewport extends Evented {
 
     this._fadeAnimated = !!(this.options.fadeAnimation)
 
-    DomUtil.addClass(
-      container, 'kdraw-container' +
-      (Browser.touch ? ' kdraw-touch' : '')
-    )
+    DomUtil.addClass(container, 'kdraw-container')
     applyContainerShell(container)
 
     const position = DomUtil.getStyle(container, 'position')
@@ -1589,19 +1459,13 @@ export class Viewport extends Evented {
     return this
   }
 
-  /**
-   * Экземпляр Renderer для отрисовки заданного Path.
-   * Учитываются опции renderer карты и путей и наличие рендереров на карте.
-   * @param layer 
-   * @returns 
-   */
   _mouseEvents = ['click', 'dblclick', 'mouseover', 'mouseout', 'contextmenu'] as const
 }
 
 Object.assign(Viewport.prototype, viewportZoomAnim, viewportPanes, viewportLayers)
 
 Viewport.defaultOptions = {
-  crs: EPSG3857,
+  crs: new EPSG3857CRS(),
   center: undefined,
   zoom: undefined,
   minZoom: undefined,

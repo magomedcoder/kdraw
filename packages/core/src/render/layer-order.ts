@@ -3,7 +3,7 @@
  * Контракт z: ui - не painter, а UI-проход того же canvas после всех world painters (tooltip / popup / box-zoom / меню). 
  * UI **всегда** выше любого world-контента, независимо от order.
  * World order задавайте в диапазоне < LAYER_ORDER.ui; order >= ui по-прежнему сортируется внутри world, но над UI не поднимается.
- * tile - ещё и CSS z-index самого canvas относительно app HTML panes (createPane).
+ * tile - CSS z-index canvas на container.
  */
 
 export const LAYER_ORDER = {

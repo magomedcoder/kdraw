@@ -73,8 +73,7 @@ export class Tooltip extends UiOverlay {
   }
 
   _getAnchor () {
-    const src = this._source as (import('./object').SceneObject & { _getTooltipAnchor?: () => import('../kernel/math/point').PointExpression }) | undefined
-    return toPoint(src && src._getTooltipAnchor && !this.options.sticky ? src._getTooltipAnchor() : [0, 0])
+    return toPoint([0, 0])
   }
 
   private _syncCanvasTip = () => {

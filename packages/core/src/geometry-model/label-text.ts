@@ -4,7 +4,6 @@ import { toPoint } from '../kernel/math/point'
 import type { KdrawLabelTextRendererOptions, KdrawPathLabelItem, KdrawPathLabelLine, KdrawPathLabelOptions } from '../types'
 import { Renderer } from '../render/renderer'
 import { Canvas, type CanvasPathLayer } from '../render/canvas'
-import type { KdrawPathLabelOptions as PathLabelOptions } from '../types'
 import { Point } from '../kernel/math/point'
 
 /**
@@ -20,10 +19,8 @@ export interface LabelTextRenderer {
   _ctxLabel: CanvasRenderingContext2D
 }
 
-export type LabelTextConstructor = typeof LabelText
-
 type LabelTextPathLayer = CanvasPathLayer & {
-  options: CanvasPathLayer['options'] & PathLabelOptions
+  options: CanvasPathLayer['options'] & KdrawPathLabelOptions
 }
 
 function lineText (line: string | KdrawPathLabelLine): KdrawPathLabelLine {

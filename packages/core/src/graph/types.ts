@@ -1,4 +1,4 @@
-import type { GraphPoint } from './coords.js'
+import type { GraphPoint } from './coords'
 
 export type GraphPortVisual = {
   key: string
@@ -49,6 +49,7 @@ export type GraphEdgeStyle = {
   color?: string
   weight?: number
   opacity?: number
+  dashArray?: string | null
   interactive?: boolean
 }
 
@@ -56,6 +57,8 @@ export type GraphEdgeInput = {
   id: string
   source: string
   target: string
+  sourcePort?: string
+  targetPort?: string
   sourceOffset?: GraphPoint | null
   targetOffset?: GraphPoint | null
   path?: GraphPoint[] | null
@@ -82,6 +85,14 @@ export type GraphMountHandlers = {
   onPortClick?: (nodeId: string, portKey: string) => void
   onNodeClick?: (nodeId: string) => void
   onNodeDblClick?: (nodeId: string) => void
+  onEdgeClick?: (edgeId: string) => void
   onNodeMenu?: (nodeId: string, screen: GraphPoint) => void
   onNodeContextMenu?: (nodeId: string, screen: GraphPoint, event: MouseEvent) => void
+}
+
+export type GraphLayoutBounds = {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
 }

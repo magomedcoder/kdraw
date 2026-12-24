@@ -10,7 +10,7 @@ import type { Point } from '../../kernel/math/point'
 import { getCanvasUi } from '../../render/canvas-ui'
 
 /**
- * kdraw.Handler.BoxZoom - масштабирование карты перетаскиванием с Shift (по прямоугольной области), включено по умолчанию.
+ * BoxZoom - масштабирование карты перетаскиванием с Shift (по прямоугольной области), включено по умолчанию.
  * Рамка рисуется на CanvasUiLayer, без DOM-div.
  */
 

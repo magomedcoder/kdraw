@@ -107,8 +107,7 @@ export class Popup extends UiOverlay {
   }
 
   _getAnchor() {
-    const src = this._source as (SceneObject & { _getPopupAnchor?: () => PointExpression }) | undefined
-    return toPoint(src?._getPopupAnchor ? src._getPopupAnchor() : [0, 0])
+    return toPoint([0, 0])
   }
 
   private _syncCanvasPopup = () => {

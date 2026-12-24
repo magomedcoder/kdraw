@@ -10,7 +10,7 @@ import { toXYBounds } from '../../surfaces/geo/xy-bounds'
 import { toBounds } from '../../kernel/math/bounds'
 
 /**
- * kdraw.Handler.MapDrag - перетаскивание карты (с инерцией), включено по умолчанию
+ * MapDrag - перетаскивание карты (с инерцией), включено по умолчанию
  */
 
 /**

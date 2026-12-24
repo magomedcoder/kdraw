@@ -61,7 +61,6 @@ export type EditableConstructor = typeof Editable & {
 export class Editable extends Evented {
   declare _oldTargets: Record<number, unknown> | undefined
   declare _mouseDown: EditableEvent | null
-  declare defaultViewportCursor: string
   declare _drawingEditor: BaseEditor | undefined
   static FORWARD = 1
   static BACKWARD = -1
@@ -191,9 +190,20 @@ export class Editable extends Evented {
     this.map.on('mouseup', this.onMouseup, this)
     const drawingClass = this.options.drawingCSSClass || 'kdraw-editable-drawing'
     kdraw.DomUtil.addClass(this.map._container, drawingClass)
-    this.defaultViewportCursor = this.map._container.style.cursor
     syncContainerChrome(this.map._container)
-    this.map._container.style.cursor = this.options.drawingCursor || 'crosshair'
+    this._applyDrawingCursor()
+  }
+
+  private _applyDrawingCursor () {
+    const cursor = this.options.drawingCursor
+    if (!cursor || cursor === 'crosshair') {
+      return
+    }
+    this.map._container.style.cursor = cursor
+    const canvas = this.map._container.querySelector('.kdraw-canvas')
+    if (canvas instanceof HTMLElement) {
+      canvas.style.cursor = cursor
+    }
   }
 
   unregisterForDrawing(editor?: BaseEditor) {
@@ -201,7 +211,6 @@ export class Editable extends Evented {
     const drawingClass = this.options.drawingCSSClass || 'kdraw-editable-drawing'
     kdraw.DomUtil.removeClass(this.map._container, drawingClass)
     syncContainerChrome(this.map._container)
-    this.map._container.style.cursor = this.defaultViewportCursor
     editor = editor || this._drawingEditor
     if (!editor) {
       return
@@ -306,10 +315,6 @@ export class Editable extends Evented {
     const marker = this.createMarker(xy, options)
     marker.enableEdit(this.map)!.startDrawing?.()
     return marker
-  }
-
-  startHole(editor: PolygonEditor, xy?: EditXY) {
-    editor.newHole(xy)
   }
 
   createLayer(klass: EditableLayerConstructor, xys: unknown, options?: EditableLayerOptions) {

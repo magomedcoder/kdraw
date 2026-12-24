@@ -7,7 +7,7 @@ export type DocumentOptions = FeatureGroupOptions
  * Document - коллекция объектов схемы.
  *
  * Канон API: addObject / removeObject / hasObject / eachObject / getObjects / clear.
- * Наследует FeatureGroup` (getBounds, setStyle, события); низкоуровневые addLayer / eachLayer / ... остаются от родителя, в новом коде схем их не использовать.
+ * Наследует FeatureGroup (getBounds, setStyle, события); низкоуровневые addLayer / eachLayer / ... остаются от родителя, в новом коде схем их не использовать.
  *
  * document.addTo(viewport).
  */

@@ -6,7 +6,7 @@ export type PointExpression = Point | PointTuple | { x: number; y: number }
 
 /**
  * Точка в пикселях (x, y).
- * Фабрика - toPoint; снаружи kdraw.point
+ * Фабрика - toPoint
  */
 export class Point {
   x: number
@@ -135,7 +135,7 @@ export class Point {
 
 /**
  * Фабрика Point: числа, [x, y] или {x, y}.
- * Публично - kdraw.point.
+ * Публично - toPoint.
  * @param x 
  * @param y 
  * @param round 

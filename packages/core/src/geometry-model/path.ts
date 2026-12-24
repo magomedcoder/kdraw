@@ -18,7 +18,6 @@ export interface PathOptions extends SceneObjectOptions {
   fillOpacity?: number
   fillRule?: CanvasFillRule
   interactive?: boolean
-  renderer?: Renderer
 }
 
 export interface Path extends SceneObject {
@@ -29,8 +28,6 @@ export interface Path extends SceneObject {
   bringToFront(): this
   bringToBack(): this
 }
-
-export type PathConstructor = typeof Path
 
 /**
  * Регистрируется из tools/path-drag - избегает цикла Path <-> path-drag
@@ -43,7 +40,7 @@ export function setPathDragInstaller(fn: (path: Path) => void): void {
 
 /**
  * Базовый векторный слой (линии, полигоны, круги).
- * Сам не рисует: рисуется только Canvas-рендерером (карта назначает его сама или явно через options.renderer).
+ * Сам не рисует: renderer назначает карта.
  */
 export class Path extends SceneObject {
   declare options: PathOptions

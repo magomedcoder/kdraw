@@ -10,5 +10,3 @@ export class EPSG3395CRS extends EarthCRS {
     return toTransformation(scale, 0.5, -scale, 0.5)
   })()
 }
-
-export const EPSG3395 = new EPSG3395CRS()

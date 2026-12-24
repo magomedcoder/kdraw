@@ -165,20 +165,6 @@ export class ContextMenu extends Handler implements ViewportContextMenuHandler {
     }
   }
 
-  setDisabled(itemRef: KdrawContextMenuItemRef, disabled: boolean) {
-    const entry = this._items.find((it) => it.id === itemRef)
-    if (!entry) return
-    entry.disabled = disabled
-    entry.options.disabled = disabled
-    this._map.fire(disabled ? 'contextmenu.disableitem' : 'contextmenu.enableitem', {
-      contextmenu: this,
-      item: itemRef
-    })
-    if (this._visible) {
-      this._syncUi()
-    }
-  }
-
   isVisible() {
     return this._visible
   }

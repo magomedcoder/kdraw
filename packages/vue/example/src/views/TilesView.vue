@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { CRS, circle } from '@kdraw/core'
+import { EPSG3395CRS, EPSG3857CRS, circle } from '@kdraw/core'
 import { KDraw, useKDraw } from '@kdraw/vue'
 import type { KDrawHandle } from '@kdraw/vue'
 import DemoShell from '../components/DemoShell.vue'
@@ -12,7 +12,7 @@ const kd = shallowRef<KDrawHandle>(createHandle())
 
 function createHandle() {
   const next = useKDraw({
-    crs: crsName.value === 'EPSG3395' ? CRS.EPSG3395 : CRS.EPSG3857,
+    crs: crsName.value === 'EPSG3395' ? EPSG3395CRS : EPSG3857CRS,
     center: MAP_CENTER,
     zoom: 12,
   })
@@ -21,7 +21,7 @@ function createHandle() {
   circle(MAP_CENTER, {
     radius: 400,
     color: '#1d4ed8',
-    fillOpacity: 0.15
+    fillOpacity: 0.15,
   }).addTo(next)
   return next
 }
@@ -45,7 +45,7 @@ const hint = computed(() => (
 
 <template>
   <DemoShell
-    title="Тайлы и CRS"
+    title="Тайлы"
     text="tileLayer, прозрачность и системы координат"
   >
     <template #toolbar>

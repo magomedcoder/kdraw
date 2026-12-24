@@ -269,14 +269,6 @@ export class GridLayer extends SceneObject {
   }
 
   /**
-   * true, если есть незагруженные тайлы
-   * @returns 
-   */
-  isLoading() {
-    return this._loading
-  }
-
-  /**
    * Очистка всех тайлов и повторный запрос
    * @returns 
    */
@@ -740,10 +732,6 @@ export class GridLayer extends SceneObject {
     return toTileCoords(+k[0], +k[1], +k[2])
   }
 
-  _initTile(_tile: HTMLElement) {
-
-  }
-
   _addTile(coords: TileCoords) {
     const key = this._tileCoordsToKey(coords)
 
@@ -753,8 +741,6 @@ export class GridLayer extends SceneObject {
         this._tileReady(coords, err, el)
       }
     )
-
-    this._initTile(tile)
 
     // если у createTile второй аргумент (done), тайл асинхронный; иначе
     if (this.createTile.length < 2) {

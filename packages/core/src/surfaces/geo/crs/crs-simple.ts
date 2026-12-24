@@ -4,7 +4,7 @@ import { LonLat } from '../projection/projection-lon-lat'
 import { toTransformation } from '../../../kernel/math/transformation'
 
 /**
- * Плоская CRS без Земли: схемы и графы (viewport + crs: CRS.Simple).
+ * Плоская CRS без Земли: схемы и графы (viewport + crs: SimpleCRS).
  * Схемные координаты: x = lng-ось (вправо на экране), y = lat-ось (вверх до flip).
  * Для тайлов OSM - EPSG:3857.
  */
@@ -27,5 +27,3 @@ export class SimpleCRS extends CRS {
     return Math.sqrt(dx * dx + dy * dy)
   }
 }
-
-export const Simple = new SimpleCRS()

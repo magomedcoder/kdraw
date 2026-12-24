@@ -17,7 +17,6 @@ export type DomEventHandler = ((e: any) => unknown) & { _kdraw_id?: number }
 export type DomEventMap = Record<string, DomEventHandler>
 export type DomEventTarget = EventTarget & {
   _kdraw_events?: Record<string, DomEventHandler | null | undefined>
-  _kdraw_disable_click?: boolean
   addEventListener: HTMLElement['addEventListener']
   removeEventListener: HTMLElement['removeEventListener']
   clientLeft?: number
